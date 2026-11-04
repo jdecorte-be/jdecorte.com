@@ -1,4 +1,4 @@
-import type { Variants } from "framer-motion";
+import type { Variants } from "motion/react";
 
 export const fadeInFromLeft: Variants = {
 	hidden: { opacity: 0, x: -200 },

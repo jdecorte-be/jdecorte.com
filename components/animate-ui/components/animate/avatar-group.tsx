@@ -61,7 +61,7 @@ function AvatarGroupTooltip({
 
 export {
 	AvatarGroup,
-	AvatarGroupTooltip,
 	type AvatarGroupProps,
+	AvatarGroupTooltip,
 	type AvatarGroupTooltipProps,
 };

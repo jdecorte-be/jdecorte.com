@@ -332,3 +332,392 @@ input:-webkit-autofill:focus {
     --code-text: #f09483;
   }
 }
+
+/* hero backdrop: drifting word field (see components/home/HeroBackdrop.tsx) */
+@keyframes heroBackdropDrift {
+  0%, 100% { transform: translate3d(-66px, 0, 0); }
+  25% { transform: translate3d(0, -40px, 0); }
+  50% { transform: translate3d(66px, 0, 0); }
+  75% { transform: translate3d(0, 40px, 0); }
+}
+
+.hero-backdrop {
+  animation: fadeIn 1.2s ease-out both;
+}
+
+/* word field across the whole hero, softly faded toward the sides and the dashed rules */
+.hero-backdrop-spot {
+  -webkit-mask-image:
+    radial-gradient(ellipse 75% 120% at 50% 50%, #000 30%, transparent 100%),
+    linear-gradient(to bottom, transparent, #000 12%, #000 88%, transparent);
+  mask-image:
+    radial-gradient(ellipse 75% 120% at 50% 50%, #000 30%, transparent 100%),
+    linear-gradient(to bottom, transparent, #000 12%, #000 88%, transparent);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+
+.hero-backdrop-inner {
+  animation: heroBackdropDrift 48s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* keeps the headline and intro text readable over the pattern */
+.hero-backdrop-scrim {
+  background:
+    radial-gradient(ellipse 55% 40% at 30% 22%, var(--background) 0%, color-mix(in srgb, var(--background) 65%, transparent) 45%, transparent 75%),
+    radial-gradient(ellipse 30% 35% at 18% 62%, color-mix(in srgb, var(--background) 70%, transparent) 0%, transparent 70%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-backdrop,
+  .hero-backdrop-inner {
+    animation: none;
+  }
+}
+
+/* GitHub contributions: squares pop in as a diagonal wave when scrolled into view */
+.contrib-calendar .contrib-block {
+	transform-box: fill-box;
+	transform-origin: center;
+}
+
+.contrib-calendar.is-armed .contrib-block {
+	opacity: 0;
+}
+
+.contrib-calendar.is-visible .contrib-block {
+	animation: contrib-pop 700ms cubic-bezier(0.25, 1, 0.5, 1)
+		var(--contrib-delay, 0ms) both;
+}
+
+/* Busiest days get a brief glow as they land */
+.contrib-calendar.is-visible .contrib-level-4 {
+	animation:
+		contrib-pop 700ms cubic-bezier(0.25, 1, 0.5, 1)
+			var(--contrib-delay, 0ms) both,
+		contrib-glow 1400ms ease-out calc(var(--contrib-delay, 0ms) + 200ms);
+}
+
+/* Idle: a bright wave sweeps across the grid every few seconds, following the
+   same diagonal as the entry wave. Starts once the entry has finished. */
+.contrib-calendar.is-visible.is-live .contrib-block {
+	animation:
+		contrib-pop 700ms cubic-bezier(0.25, 1, 0.5, 1)
+			var(--contrib-delay, 0ms) both,
+		contrib-wave-empty 7s ease-in-out calc(var(--contrib-delay, 0ms) + 1.2s)
+			infinite;
+}
+
+.contrib-calendar.is-visible.is-live .contrib-block:not(.contrib-level-0) {
+	animation:
+		contrib-pop 700ms cubic-bezier(0.25, 1, 0.5, 1)
+			var(--contrib-delay, 0ms) both,
+		contrib-wave 7s ease-in-out calc(var(--contrib-delay, 0ms) + 1.2s) infinite;
+}
+
+.contrib-calendar.is-visible.is-live .contrib-level-4 {
+	animation:
+		contrib-pop 700ms cubic-bezier(0.25, 1, 0.5, 1)
+			var(--contrib-delay, 0ms) both,
+		contrib-glow 1400ms ease-out calc(var(--contrib-delay, 0ms) + 200ms),
+		contrib-wave-strong 7s ease-in-out calc(var(--contrib-delay, 0ms) + 1.2s)
+			infinite;
+}
+
+/* Outline rather than filter, so hover still works while the shimmer runs */
+.contrib-calendar .contrib-block:hover {
+	stroke: rgba(255, 255, 255, 0.7);
+	stroke-width: 1px;
+}
+
+@keyframes contrib-pop {
+	from {
+		opacity: 0;
+		transform: scale(0.6);
+	}
+	to {
+		opacity: 1;
+		transform: scale(1);
+	}
+}
+
+/* Empty days light up faintly so the wave reads as one continuous band */
+@keyframes contrib-wave-empty {
+	0%,
+	12%,
+	100% {
+		filter: brightness(1);
+	}
+	6% {
+		filter: brightness(1.3);
+	}
+}
+
+@keyframes contrib-wave {
+	0%,
+	12%,
+	100% {
+		filter: brightness(1) drop-shadow(0 0 0 rgba(57, 211, 83, 0));
+	}
+	6% {
+		filter: brightness(1.25) drop-shadow(0 0 1.5px rgba(57, 211, 83, 0.4));
+	}
+}
+
+@keyframes contrib-wave-strong {
+	0%,
+	12%,
+	100% {
+		filter: brightness(1) drop-shadow(0 0 0 rgba(57, 211, 83, 0));
+	}
+	6% {
+		filter: brightness(1.2) drop-shadow(0 0 2.5px rgba(57, 211, 83, 0.5));
+	}
+}
+
+@keyframes contrib-glow {
+	0%,
+	100% {
+		filter: drop-shadow(0 0 0 rgba(57, 211, 83, 0));
+	}
+	40% {
+		filter: drop-shadow(0 0 4px rgba(57, 211, 83, 0.5));
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bongo-cat {
+    animation: none;
+    background-position: 0 0;
+  }
+}
+
+.fade-in-down-headline {
+  animation: fadeInDown 600ms cubic-bezier(0.68, -0.55, 0.265, 1.55) forwards;
+  animation-delay: 200ms;
+}
+
+.fade-in-down {
+  animation: fadeInDown 600ms cubic-bezier(0.68, -0.55, 0.265, 1.55) forwards;
+  animation-delay: 100ms;
+}
+
+.image-animate-on-load {
+  animation: fadeInUp 400ms ease-out forwards;
+  animation-delay: 200ms;
+}
+
+.kbar-overlay {
+  animation: kbarOverlayIn 200ms ease-out both;
+}
+
+.kbar-overlay[data-kbar-state="exiting"] {
+  animation: kbarOverlayOut 160ms ease-in both;
+}
+
+.kbar-animator {
+  transform-origin: top center;
+  animation: kbarPopIn 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.kbar-animator[data-kbar-state="exiting"] {
+  animation: kbarPopOut 160ms ease-in both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kbar-overlay,
+  .kbar-animator {
+    animation: none;
+  }
+}
+
+.fix-blur {
+  transform: translateZ(0);
+}
+
+
+
+@layer base {
+  :root {
+    /* ── Palette ─────────────────────────────────────────────── */
+    /* gainsboro */
+    --gainsboro-100: #e2e4e6;
+    --gainsboro-200: #d5d8da;
+    --gainsboro-300: #dddddd;
+    --gainsboro-400: rgba(226,228,230,0.72);
+    --gainsboro-500: rgba(226,228,230,0.45);
+    --gainsboro-600: rgba(226,228,230,0.28);
+    --gainsboro-700: #e8e8e8;
+    /* palevioletred */
+    --palevioletred-100: #e95378;
+    --palevioletred-200: #f06a8d;
+    --palevioletred-300: rgba(233,83,120,0.15);
+    --palevioletred-400: rgba(233,83,120,.25);
+    /* crimson */
+    --crimson-100: #d32828;
+    --crimson-200: #f43e5c;
+    /* blueviolet */
+    --blueviolet-100: #7d28d3;
+    /* darkgoldenrod */
+    --darkgoldenrod-100: #d38c28;
+    /* mediumseagreen */
+    --mediumseagreen-100: #28d39a;
+    --mediumseagreen-200: #25d9a0;
+    --mediumseagreen-300: #29d398;
+    /* deepskyblue */
+    --deepskyblue-100: #28a8d3;
+    /* mediumvioletred */
+    --mediumvioletred-100: #d3289a;
+    /* mediumslateblue */
+    --mediumslateblue-100: #636bf5;
+    /* yellowgreen */
+    --yellowgreen-100: #7ab828;
+    /* darksalmon */
+    --darksalmon-100: #f09483;
+    --darksalmon-200: #fab795;
+    /* mediumpurple */
+    --mediumpurple-100: #b877db;
+    /* lightseagreen */
+    --lightseagreen-100: #25b0bc;
+    /* burlywood */
+    --burlywood-100: #fac29a;
+    /* darkslateblue */
+    --darkslateblue-100: #3b5998;
+    /* black */
+    --black-100: #000;
+    --black-200: #0b0c0f;
+    --black-300: rgba(0,0,0,0.15);
+    --black-400: rgba(0,0,0,0.2);
+    --black-500: rgba(0,0,0,0.25);
+    --black-600: rgba(0,0,0,0.35);
+    --black-700: rgba(0,0,0,.012);
+    --black-800: rgba(18,18,22,.85);
+    --black-900: rgba(0,0,0,.7);
+    --black-1000: rgba(0,0,0,.2);
+    /* steelblue */
+    --steelblue-100: #0077b5;
+    --steelblue-200: #005a8c;
+    /* firebrick */
+    --firebrick-100: #bd081c;
+    /* darkslategray */
+    --darkslategray-100: #35465c;
+    --darkslategray-200: #393939;
+    --darkslategray-300: #333333;
+    /* white */
+    --white-100: #fff;
+    --white-200: #ffffff;
+    --white-300: rgba(255,255,255,0.08);
+    --white-400: rgba(255,255,255,0.13);
+    --white-500: rgba(255,255,255,0.2);
+    /* indianred */
+    --indianred-100: #e95678;
+    /* silver */
+    --silver-100: #bbb;
+    /* whitesmoke */
+    --whitesmoke-100: #eeeeee;
+    --whitesmoke-200: #f0f0f0;
+    /* lightskyblue */
+    --lightskyblue-100: #7dd3fc;
+    /* plum */
+    --plum-100: #c4b5fd;
+    --plum-200: #f9a8d4;
+    /* lightslategray */
+    --lightslategray-100: #94a3b8;
+    /* lightgreen */
+    --lightgreen-100: #86efac;
+    /* sandybrown */
+    --sandybrown-100: #fdba74;
+    /* slategray */
+    --slategray-100: #64748b;
+    /* orange */
+    --orange-100: rgba(255,180,50,.2);
+    /* goldenrod */
+    --goldenrod-100: rgba(255,200,100,.9);
+    /* gray */
+    --gray-100: #808080;
+    /* darkgray */
+    --darkgray-100: #aaa;
+    /* lightgray */
+    --lightgray-100: #ccc;
+    --lightgray-200: #cccccc;
+    --lightgray-300: #d3d3d3;
+    /* dimgray */
+    --dimgray-100: #666666;
+    --dimgray-200: #606872;
+    /* ── ShadCN / Tailwind semantic vars ───────────────────────── */
+    --background: rgb(15, 16, 21);
+    --hero-background: rgb(22, 22, 24);
+    --foreground: 210 7% 89%;
+    --card: 225 15% 5%;
+    --card-foreground: 210 7% 89%;
+    --popover: 225 15% 5%;
+    --popover-foreground: 210 7% 89%;
+    --primary: 344 79% 62%;
+    --primary-foreground: 225 15% 5%;
+    --secondary: 0 0% 22%;
+    --secondary-foreground: 210 7% 89%;
+    --muted: 0 0% 22%;
+    --muted-foreground: 213 8% 41%;
+    --accent: 161 68% 49%;
+    --accent-foreground: 225 15% 5%;
+    --destructive: 0 62.8% 35%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 0 0% 22%;
+    --input: 0 0% 22%;
+    --ring: 344 79% 62%;
+    --chart-1: 344 79% 62%;
+    --chart-2: 161 68% 49%;
+    --chart-3: 213 85% 60%;
+    --chart-4: 280 65% 60%;
+    --chart-5: 30 80% 55%;
+    --radius: 0.5rem;
+
+    /* ── Code ─────────────────────────────────────────────────── */
+    --code-inline-bg: rgba(255, 255, 255, 0.06);
+    --code-text: #f09483;
+  }
+}
+
+/* hero backdrop: drifting word field (see components/home/HeroBackdrop.tsx) */
+@keyframes heroBackdropDrift {
+  0%, 100% { transform: translate3d(-66px, 0, 0); }
+  25% { transform: translate3d(0, -40px, 0); }
+  50% { transform: translate3d(66px, 0, 0); }
+  75% { transform: translate3d(0, 40px, 0); }
+}
+
+.hero-backdrop {
+  animation: fadeIn 1.2s ease-out both;
+}
+
+/* word field across the whole hero, softly faded toward the sides and the dashed rules */
+.hero-backdrop-spot {
+  -webkit-mask-image:
+    radial-gradient(ellipse 75% 120% at 50% 50%, #000 30%, transparent 100%),
+    linear-gradient(to bottom, transparent, #000 12%, #000 88%, transparent);
+  mask-image:
+    radial-gradient(ellipse 75% 120% at 50% 50%, #000 30%, transparent 100%),
+    linear-gradient(to bottom, transparent, #000 12%, #000 88%, transparent);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+
+.hero-backdrop-inner {
+  animation: heroBackdropDrift 48s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* keeps the headline and intro text readable over the pattern */
+.hero-backdrop-scrim {
+  background:
+    radial-gradient(ellipse 55% 40% at 30% 22%, var(--background) 0%, color-mix(in srgb, var(--background) 65%, transparent) 45%, transparent 75%),
+    radial-gradient(ellipse 30% 35% at 18% 62%, color-mix(in srgb, var(--background) 70%, transparent) 0%, transparent 70%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-backdrop,
+  .hero-backdrop-inner {
+    animation: none;
+  }
+}

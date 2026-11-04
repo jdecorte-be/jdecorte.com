@@ -9,7 +9,7 @@ import siteMetadata from "@/data/siteMetadata.mjs";
 const Header = () => {
 	return (
 		<header
-			className="sticky top-0 z-40 w-full backdrop-blur-sm"
+			className="sticky top-0 z-40 w-full select-none backdrop-blur-sm [&_*]:select-none"
 			style={{
 				background: "rgba(15, 16, 21, 0.43)",
 				boxShadow: `0 1px 2px rgba(0, 14, 4, 0.1)`,

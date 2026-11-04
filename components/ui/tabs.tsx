@@ -17,7 +17,7 @@ const TabsList = React.forwardRef<
 	<TabsPrimitive.List
 		ref={ref}
 		className={cn(
-			"relative inline-flex h-10 items-center justify-center rounded-xl bg-gray-100 p-1 text-gray-600 shadow-inner shadow-gray-200 dark:bg-white/[0.02] dark:text-gray-400 border border-gray-200 dark:border-white/[0.06] dark:shadow-[inset_0_2px_8px_rgba(0,0,0,0.5),inset_0_1px_2px_rgba(0,0,0,0.3)]",
+			"relative inline-flex h-10 items-center justify-center rounded-lg border border-[hsl(var(--border))] bg-[rgba(15,16,21,0.75)] p-1 text-[#F2F0EA]/55 backdrop-blur-sm",
 			className,
 		)}
 		{...props}
@@ -57,9 +57,9 @@ const TabsTrigger = React.forwardRef<
 		<TabsPrimitive.Trigger
 			ref={internalRef}
 			className={cn(
-				"relative inline-flex items-center justify-center whitespace-nowrap rounded-lg px-6 py-2 text-sm font-medium ring-offset-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50",
-				"data-[state=active]:text-gray-900 dark:data-[state=active]:text-white",
-				"hover:text-gray-900 dark:hover:text-gray-200",
+				"relative inline-flex items-center justify-center whitespace-nowrap rounded-md px-6 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary-400/60 disabled:pointer-events-none disabled:opacity-50",
+				"data-[state=active]:text-white",
+				"hover:text-[#F2F0EA]/90",
 				className,
 			)}
 			{...props}
@@ -68,7 +68,7 @@ const TabsTrigger = React.forwardRef<
 			{isActive && (
 				<m.div
 					layoutId="activeTab"
-					className="absolute inset-0 rounded-lg bg-white dark:bg-primary-600 shadow-md dark:shadow-primary-500/20"
+					className="absolute inset-0 rounded-md border border-primary-400/40 bg-primary-600 shadow-[0_0_14px_rgba(239,71,121,0.25)]"
 					transition={{
 						type: "spring",
 						stiffness: 500,
@@ -104,4 +104,4 @@ const TabsContents = React.forwardRef<
 ));
 TabsContents.displayName = "TabsContents";
 
-export { Tabs, TabsList, TabsTrigger, TabsContent, TabsContents };
+export { Tabs, TabsContent, TabsContents, TabsList, TabsTrigger };

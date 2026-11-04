@@ -1,8 +1,8 @@
 "use client";
 
+import AnimatedMedia from "@/components/core/AnimatedMedia";
 import Image from "@/components/core/Image";
 import Link from "@/components/core/Link";
-import AnimatedMedia from "@/components/core/AnimatedMedia";
 
 const Card = ({ title, description, imgSrc, href, buttonText }) => {
 	const isGif = imgSrc?.endsWith(".gif") || imgSrc?.endsWith(".mp4");

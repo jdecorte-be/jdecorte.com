@@ -5,7 +5,8 @@ import type { ReactNode } from "react";
 
 // Loads the animation feature bundle as its own chunk instead of bundling it
 // eagerly with every `motion.*` usage — pair with `m.*` components, not `motion.*`.
-const loadFeatures = () => import("motion/react").then((mod) => mod.domMax);
+const loadFeatures = () =>
+	import("./motionFeatures").then((mod) => mod.default);
 
 export default function LazyMotionProvider({
 	children,

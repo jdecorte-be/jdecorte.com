@@ -136,9 +136,9 @@ function AvatarGroupTooltipArrow(props: AvatarGroupTooltipArrowProps) {
 
 export {
 	AvatarGroup,
+	type AvatarGroupProps,
 	AvatarGroupTooltip,
 	AvatarGroupTooltipArrow,
-	type AvatarGroupProps,
-	type AvatarGroupTooltipProps,
 	type AvatarGroupTooltipArrowProps,
+	type AvatarGroupTooltipProps,
 };

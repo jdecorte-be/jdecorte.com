@@ -49,7 +49,7 @@ const MobileNav = () => {
 			</button>
 			{mounted
 				? createPortal(
-						<div className="fixed inset-0 z-50 overflow-hidden pointer-events-none">
+						<div className="fixed inset-0 z-50 overflow-hidden pointer-events-none select-none [&_*]:select-none">
 							<div
 								className={`h-full w-full transform bg-white opacity-95 duration-300 ease-in-out dark:bg-gray-950 dark:opacity-[0.98] ${
 									navShow

@@ -6,29 +6,15 @@ import Hero from "@/components/home/Hero";
 import PortfolioSection from "@/components/home/PortfolioSection";
 import siteMetadata from "@/data/siteMetadata.mjs";
 
-const MAX_DISPLAY = 2;
+const MAX_DISPLAY = 3;
 
 export default function Home({ posts, heroFontStyles, contributions }) {
 	return (
 		<>
 			<div className="relative">
-				{/* NOTE: Animations might be a little much, also animate-blob is on a second line to get around prettier ordering error */}
-				<div
-					className={
-						"absolute -left-60 top-20 h-[380px] w-[380px] rounded-full bg-white opacity-5 blur-3xl filter" +
-						"animate-blob"
-					}
-				/>
-				<div
-					className={
-						"absolute -right-20 top-60 h-[380px] w-[380px] rounded-full bg-white opacity-5 blur-3xl filter" +
-						"animate-blob"
-					}
-				/>
-
 				<Hero heroFontStyles={heroFontStyles} />
 
-				<PortfolioSection />
+				<PortfolioSection headingFont={heroFontStyles} />
 
 				<div className="pt-20">
 					<div className="space-y-2 pb-8 pt-6 text-center md:space-y-5">
@@ -45,99 +31,93 @@ export default function Home({ posts, heroFontStyles, contributions }) {
 					</div>
 				</div>
 
-				<div className="divide-y divide-gray-200 pt-20 dark:divide-gray-700">
-					<div className="space-y-2 pb-8 pt-6 md:space-y-5">
-						<h2 className="text-3xl font-extrabold leading-9 tracking-tight text-gray-900 dark:text-gray-100 sm:text-4xl sm:leading-10 md:leading-14">
-							Latest write ups
-						</h2>
+				<section className="mx-auto max-w-7xl pt-24">
+					<div className="mb-10 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+						<div>
+							<p className="mb-4 font-mono text-xs lowercase tracking-wide text-primary-400">
+								<span className="text-[#F2F0EA]/35">$ ls</span> ~/writeups
+							</p>
+							<h2
+								className={`${heroFontStyles ?? ""} text-5xl font-bold uppercase leading-none tracking-tighter text-[#F2F0EA] md:text-7xl`}
+							>
+								Latest write ups
+							</h2>
+						</div>
+						{posts.length > MAX_DISPLAY && (
+							<Link
+								href="/writeups"
+								className="font-mono text-sm text-[#F2F0EA]/55 transition-colors hover:text-primary-400"
+								aria-label="All posts"
+							>
+								all posts &rarr;
+							</Link>
+						)}
 					</div>
-					{/* POSTS */}
-					<ul className="divide-y divide-gray-200 dark:divide-gray-700">
-						{!posts.length && "No posts found."}
+
+					<ul className="divide-y divide-[hsl(var(--border))] border-y border-[hsl(var(--border))]">
+						{!posts.length && (
+							<li className="py-8 text-[#F2F0EA]/55">No posts found.</li>
+						)}
 						{posts.slice(0, MAX_DISPLAY).map((post) => {
 							const { slug, date, title, summary, tags, images } = post;
 							const coverImage =
 								images && images.length > 0 ? images[0] : undefined;
 							return (
-								<li key={slug} className="py-12">
-									<article>
-										<div className="space-y-2 xl:grid xl:grid-cols-4 xl:items-baseline xl:space-y-0">
-											<dl>
-												<dt className="sr-only">Published on</dt>
-												<dd className="text-base font-medium leading-6 text-gray-500 dark:text-gray-400">
-													<time dateTime={date}>
-														{formatDate(date, siteMetadata.locale)}
-													</time>
-												</dd>
-											</dl>
-											<div className="space-y-5 xl:col-span-3">
-												<div className="space-y-6">
-													<div className="flex items-start justify-between gap-6">
-														<div className="min-w-0 flex-1">
-															<h2 className="text-2xl font-bold leading-8 tracking-tight">
-																<Link
-																	href={`/writeups/${slug}`}
-																	className="text-gray-900 dark:text-gray-100"
-																>
-																	{title}
-																</Link>
-															</h2>
-															<div className="flex flex-wrap">
-																{tags.map((tag, i) => (
-																	<Tag key={tag} text={tag} index={i} />
-																))}
-															</div>
-														</div>
-														{coverImage && (
-															<Link
-																href={`/writeups/${slug}`}
-																className="relative hidden aspect-video w-40 shrink-0 overflow-hidden rounded-lg shadow-lg shadow-black/20 sm:block sm:w-48"
-																aria-hidden="true"
-																tabIndex={-1}
-															>
-																{/* biome-ignore lint/performance/noImgElement: fixed-aspect decorative thumbnail, next/image domain config not needed */}
-																<img
-																	src={coverImage}
-																	alt=""
-																	loading="lazy"
-																	decoding="async"
-																	className="h-full w-full select-none object-cover"
-																/>
-															</Link>
-														)}
-													</div>
-													<div className="prose max-w-none overflow-x-hidden text-gray-500 dark:text-gray-400">
-														{summary}
-													</div>
+								<li key={slug}>
+									<article className="group relative grid gap-4 py-8 sm:grid-cols-[8rem_1fr_auto] sm:gap-8">
+										<time
+											dateTime={date}
+											className="pt-1 font-mono text-xs uppercase tracking-wide text-[#F2F0EA]/40"
+										>
+											{formatDate(date, siteMetadata.locale)}
+										</time>
+
+										<div className="min-w-0 space-y-3">
+											<h3 className="text-xl font-bold leading-snug tracking-tight text-[#F2F0EA] transition-colors group-hover:text-primary-400 md:text-2xl">
+												<Link
+													href={`/writeups/${slug}`}
+													className="after:absolute after:inset-0"
+												>
+													{title}
+												</Link>
+											</h3>
+											{summary && (
+												<p className="line-clamp-2 text-sm leading-relaxed text-[#F2F0EA]/55 md:text-base">
+													{summary}
+												</p>
+											)}
+											{tags.length > 0 && (
+												<div className="relative z-10 flex flex-wrap">
+													{tags.map((tag, i) => (
+														<Tag key={tag} text={tag} index={i} />
+													))}
 												</div>
-												<div className="text-base font-medium leading-6">
-													<Link
-														href={`/writeups/${slug}`}
-														className="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400"
-														aria-label={`Read more: "${title}"`}
-													>
-														Read more &rarr;
-													</Link>
-												</div>
-											</div>
+											)}
 										</div>
+
+										{coverImage && (
+											<Link
+												href={`/writeups/${slug}`}
+												aria-hidden="true"
+												tabIndex={-1}
+												className="relative z-10 hidden aspect-video w-48 shrink-0 origin-right self-start overflow-hidden rounded-md border border-white/[0.06] transition-[transform,box-shadow] duration-300 ease-out hover:z-20 hover:scale-150 hover:shadow-2xl hover:shadow-black/60 sm:block"
+											>
+												{/* biome-ignore lint/performance/noImgElement: fixed-aspect decorative thumbnail, next/image domain config not needed */}
+												<img
+													src={coverImage}
+													alt=""
+													loading="lazy"
+													decoding="async"
+													className="h-full w-full select-none object-cover saturate-[0.85] transition-[filter] duration-300 group-hover:saturate-100"
+												/>
+											</Link>
+										)}
 									</article>
 								</li>
 							);
 						})}
 					</ul>
-				</div>
-				{posts.length > MAX_DISPLAY && (
-					<div className="flex justify-end text-base font-medium leading-6">
-						<Link
-							href="/writeups"
-							className="text-primary-500 hover:text-primary-600 dark:hover:text-primary-400"
-							aria-label="All posts"
-						>
-							All Posts &rarr;
-						</Link>
-					</div>
-				)}
+				</section>
 			</div>
 		</>
 	);

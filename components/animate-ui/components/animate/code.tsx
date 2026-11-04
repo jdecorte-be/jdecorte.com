@@ -100,9 +100,9 @@ function CodeBlock({ cursor, className, ...props }: CodeBlockProps) {
 
 export {
 	Code,
-	CodeHeader,
 	CodeBlock,
-	type CodeProps,
-	type CodeHeaderProps,
 	type CodeBlockProps,
+	CodeHeader,
+	type CodeHeaderProps,
+	type CodeProps,
 };

@@ -94,7 +94,9 @@ export default function Callout({
 				{style.svg}
 				{displayTitle}
 			</p>
-			<div className="text-sm text-gray-800 dark:text-gray-100 font-medium">{children}</div>
+			<div className="text-sm text-gray-800 dark:text-gray-100 font-medium">
+				{children}
+			</div>
 		</div>
 	);
 }
