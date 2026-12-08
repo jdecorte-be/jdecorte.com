@@ -1,6 +1,7 @@
 import { formatDate } from "pliny/utils/formatDate.js";
 import Tag from "@/components/content/Tag";
 import Link from "@/components/core/Link";
+import CertificationsSection from "@/components/home/CertificationsSection";
 import GithubContributions from "@/components/home/GithubContributions";
 import Hero from "@/components/home/Hero";
 import PortfolioSection from "@/components/home/PortfolioSection";
@@ -15,6 +16,8 @@ export default function Home({ posts, heroFontStyles, contributions }) {
 				<Hero heroFontStyles={heroFontStyles} />
 
 				<PortfolioSection headingFont={heroFontStyles} />
+
+				<CertificationsSection headingFont={heroFontStyles} />
 
 				<div className="pt-20">
 					<div className="space-y-2 pb-8 pt-6 text-center md:space-y-5">
