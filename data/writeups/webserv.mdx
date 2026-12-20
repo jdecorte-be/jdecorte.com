@@ -1,35 +1,34 @@
 ---
-title: 'webserv: An HTTP/1.1 Web Server in C++98'
+title: 'webserv: Writing an HTTP/1.1 Server in C++98'
 date: '2023-03-27'
-tags: ['C++', 'Networking', 'HTTP', 'Systems Programming', 'Web Server']
+tags: ['cpp', '42-school', 'networking', 'http', 'systems-programming']
 draft: false
+summary: "How I wrote an HTTP/1.1 server in C++98 for 42: one select() loop for every socket, an incremental request parser, an NGINX-style config file, and CGI."
 images: ['/static/images/portfolio/webserv/terminal.avif']
-summary: "Building a production-grade HTTP/1.1 web server from scratch in C++98: TCP sockets, I/O multiplexing with select(), HTTP parsing, and CGI support."
 ---
 
 <GithubCard repo="jdecorte-be/webserv" />
 
 ## Introduction
 
-Have you ever wondered what happens behind the scenes when you type a URL into your browser? Or how servers like NGINX and Apache handle thousands of concurrent connections? I recently completed **Webserv**, a 42 school project where I built a fully functional HTTP/1.1 web server from scratch using C++98—no external libraries, just raw sockets and systems programming.
+Webserv is the 42 project where you write your own HTTP server in C++98, with no libraries beyond the standard one. The rule that shapes everything is that the whole server runs in a single `select()` (or `poll()`) loop, and you can never read from or write to a socket that loop hasn't told you is ready.
 
-This wasn't just an academic exercise. By the end of this project, I had a web server capable of:
-- Handling concurrent client connections using I/O multiplexing
-- Parsing and responding to HTTP/1.1 requests
-- Serving static files (HTML, CSS, images, videos)
-- Executing CGI scripts for dynamic content
-- Managing file uploads
-- Supporting custom configurations similar to NGINX
+By the end, our server could:
 
-In this article, I'll walk you through the journey of building this server, the challenges I faced, and the key concepts that make modern web servers tick.
+- serve several clients at once from one process and one thread
+- parse HTTP/1.1 requests, including chunked bodies
+- serve static files and generate directory listings
+- run CGI scripts (Python and Perl) for dynamic pages
+- accept file uploads and handle `DELETE`
+- read an NGINX-style configuration file with several servers and locations
 
-## Understanding the Foundation: HTTP and TCP
+This post goes through how those parts fit together and the bugs that took the longest to find.
 
-Before diving into implementation, let's understand what we're building.
+## HTTP in Two Minutes
 
 ### What is HTTP?
 
-HTTP (Hypertext Transfer Protocol) is the foundation of data communication on the web. It's a request-response protocol that operates over TCP connections. When you visit a website:
+HTTP is a text-based request/response protocol on top of TCP. When you open a page:
 
 1. Your browser (client) sends an HTTP request to the server
 2. The server processes the request
@@ -67,13 +66,13 @@ The request line consists of three parts:
 - **URI**: The resource path
 - **HTTP Version**: Usually HTTP/1.1
 
-## The Architecture: Building Blocks of a Web Server
+## The Architecture
 
-A web server is like a well-orchestrated symphony, with different components working in harmony. Here's how I structured mine:
+The server is split into five parts.
 
 ### 1. Server Core: The Networking Layer
 
-The server core handles the low-level TCP operations. This is where the magic of network programming happens. The key steps are:
+The core owns the sockets. For each port in the config it:
 
 1. **Create a socket** and bind it to a port
 2. **Listen** for incoming connections
@@ -81,13 +80,11 @@ The server core handles the low-level TCP operations. This is where the magic of
 4. **Receive** requests and **send** responses
 5. **Close** connections when done
 
-But here's the challenge: How do you handle multiple clients simultaneously without creating a thread for each one?
+The question is how to serve many clients at once without a thread or a `fork()` per connection, which the subject doesn't allow anyway.
 
-### Enter I/O Multiplexing with select()
+### I/O Multiplexing with select()
 
 Instead of blocking on a single connection, `select()` allows us to monitor multiple file descriptors (sockets) at once. When data arrives on any socket, `select()` tells us which one is ready, and we process it.
-
-> **Note**: An I/O multiplexing flowchart would typically be shown here, but the source image is currently unavailable.
 
 Here's the high-level algorithm:
 
@@ -128,13 +125,13 @@ while (true) {
 }
 ```
 
-This non-blocking approach allows a single-threaded server to handle hundreds or thousands of concurrent connections efficiently.
+All sockets are non-blocking, and the loop only calls `recv()` or `send()` on a socket that `select()` reported as ready. One thread can then serve every client. The limit is `FD_SETSIZE` (usually 1024 descriptors), which is one reason real servers use `epoll` or `kqueue` instead.
 
 ### 2. Request Parser: Decoding HTTP Messages
 
-Parsing HTTP requests is trickier than it seems. You can't just split by newlines and call it a day. HTTP is a streaming protocol—data arrives in chunks, and you need to handle partial requests gracefully.
+You can't just split the request on newlines. A `recv()` can return half a header, or the end of one request and the start of the next. The parser has to accept data in pieces and pick up where it stopped.
 
-I implemented a **state machine parser** that processes requests byte-by-byte:
+So the parser is a state machine that consumes the input one byte at a time:
 
 ```cpp
 enum RequestState {
@@ -178,9 +175,9 @@ private:
 };
 ```
 
-This design mirrors how production servers like NGINX and Node.js parse HTTP—incrementally and efficiently.
+`feed()` returns `PARSE_INCOMPLETE` until the request is complete, and the main loop calls it again on the next readable event. NGINX and Node's `llhttp` parse requests the same way.
 
-### 3. Response Builder: Crafting HTTP Responses
+### 3. Response Builder
 
 Once we've parsed the request, we need to build an appropriate response. The `Response` class analyzes the request and determines:
 
@@ -218,9 +215,9 @@ The server handles various scenarios:
 - **Errors**: Serve custom error pages
 - **CGI**: Execute scripts and return their output
 
-### 4. Configuration System: NGINX-Inspired Flexibility
+### 4. Configuration File
 
-One of my favorite features is the flexible configuration system. Instead of hardcoding server behavior, everything is configurable through a file with NGINX-like syntax:
+The subject asks for a config file inspired by NGINX's `server` blocks. Ours looks like this:
 
 ```nginx
 server {
@@ -249,16 +246,16 @@ server {
 }
 ```
 
-This allows you to:
+With it you can:
 - Host multiple virtual servers on different ports
 - Define routes with different behaviors
 - Set upload limits and timeouts
 - Specify CGI interpreters
 - Configure custom error pages
 
-### 5. CGI Support: Dynamic Content Generation
+### 5. CGI
 
-CGI (Common Gateway Interface) is a standard that allows web servers to execute external programs and return their output as HTTP responses. It's how early dynamic websites worked, and it's still useful for certain applications.
+CGI (Common Gateway Interface) is the old, simple way for a web server to run an external program: the request goes in through environment variables and stdin, and the response comes back on stdout.
 
 ![CGI Flow](/static/images/webserv/cgi_flow.avif)
 
@@ -277,7 +274,7 @@ if (pid == 0) {
     // Child process
     setenv("REQUEST_METHOD", request.method.c_str(), 1);
     setenv("QUERY_STRING", request.query_string.c_str(), 1);
-    setenv("CONTENT_LENGTH", std::to_string(request.content.size()).c_str(), 1);
+    setenv("CONTENT_LENGTH", toString(request.content.size()).c_str(), 1); // no std::to_string in C++98
     
     dup2(pipe_fd[1], STDOUT_FILENO);
     execve("/usr/bin/python3", argv, envp);
@@ -285,7 +282,7 @@ if (pid == 0) {
 // Parent process reads from pipe and sends to client
 ```
 
-This allows you to write dynamic pages in any language—Python, Perl, Bash, even compiled C++ programs.
+The pipe's read end goes into the same `select()` loop as the sockets, so a slow script doesn't block the other clients. Any language works as long as the config maps the extension to an interpreter.
 
 ## HTTP Methods: GET, POST, DELETE
 
@@ -340,7 +337,7 @@ HTTP/1.1 204 No Content
 
 ## Handling Edge Cases and Errors
 
-Building a robust server means handling edge cases:
+Each kind of bad request gets its own status code:
 
 - **Malformed requests**: Return 400 Bad Request
 - **Request too large**: Return 413 Payload Too Large
@@ -348,7 +345,7 @@ Building a robust server means handling edge cases:
 - **File not found**: Return 404 Not Found
 - **Server errors**: Return 500 Internal Server Error
 
-The parser validates every byte and can detect:
+The parser rejects:
 - Invalid HTTP methods
 - Malformed URIs
 - Missing required headers
@@ -357,7 +354,7 @@ The parser validates every byte and can detect:
 
 ## HTTP Cookies: Maintaining State
 
-HTTP is stateless, but cookies allow servers to maintain user sessions. Here's how it works:
+HTTP doesn't remember anything between requests. Cookies are how a server works around that:
 
 **Server sets a cookie:**
 ```
@@ -371,40 +368,41 @@ GET /profile HTTP/1.1
 Cookie: session_id=abc123
 ```
 
-I implemented basic cookie support for session management, allowing features like user authentication and shopping carts.
+For the bonus we added basic cookie handling, enough to keep a simple session between requests.
 
-## Performance Considerations
+## Performance
 
-Some optimizations I implemented:
+Performance wasn't the goal, but a few choices mattered under load testing:
 
-1. **Non-blocking I/O**: Using `select()` allows handling thousands of connections with a single thread
-2. **Keep-Alive connections**: Reusing TCP connections for multiple requests reduces overhead
-3. **Efficient parsing**: Byte-by-byte state machine parsing avoids unnecessary string allocations
-4. **Static file caching**: Reading files into memory once and serving multiple clients
-5. **Timeouts**: Closing idle connections frees up resources
+1. **Non-blocking sockets in a single loop**: no thread or process per client
+2. **Keep-alive**: one TCP connection can carry several requests
+3. **Incremental parsing**: requests are never re-read from the start
+4. **Timeouts**: idle connections are closed so they don't hold a slot
 
 ## Challenges and Lessons Learned
 
-### Challenge #1: Partial Reads and Writes
+### Partial Reads and Writes
 
-Network I/O is asynchronous. A single `send()` call might not send all your data, and a single `recv()` might return partial data. You need to handle this:
+`send()` can write fewer bytes than you asked for, and `recv()` can return part of a request. The obvious fix, looping on `send()` until everything is out, breaks the subject's rule: the loop would block the whole server on one slow client.
+
+So each client keeps an offset into its response, and we send one chunk per writable event:
 
 ```cpp
-// Keep track of how much we've sent
-size_t total_sent = 0;
-while (total_sent < response.size()) {
-    ssize_t sent = send(socket, response.data() + total_sent, 
-                       response.size() - total_sent, 0);
-    if (sent < 0) {
-        // Handle error
-    }
-    total_sent += sent;
+// Called only when select() says client.fd is writable
+ssize_t sent = send(client.fd, client.response.data() + client.sent,
+                    client.response.size() - client.sent, 0);
+if (sent <= 0) {
+    closeClient(client);   // no errno checks after send(), per the subject
+    return;
 }
+client.sent += sent;
+if (client.sent == client.response.size())
+    client.done();         // keep-alive: reset, or close the connection
 ```
 
-### Challenge #2: HTTP Chunked Transfer Encoding
+### Chunked Transfer Encoding
 
-Some requests use chunked encoding:
+Some clients send the body in chunks when they don't know its size in advance:
 
 ```
 POST /upload HTTP/1.1
@@ -418,50 +416,36 @@ Developer\r\n
 \r\n
 ```
 
-Each chunk has a size in hexadecimal, followed by the data. The parser needs to handle this incrementally.
+Each chunk is a size in hexadecimal, a CRLF, the data, and another CRLF. A size of 0 ends the body. The tricky part is that a `recv()` can stop in the middle of the size line, so these are more states in the same parser.
 
-### Challenge #3: File Uploads and Multipart Data
+### File Uploads
 
-Handling `multipart/form-data` for file uploads is complex. You need to parse boundary delimiters and extract file contents while handling them incrementally.
+Browsers send uploads as `multipart/form-data`. To extract the file, you have to find the boundary delimiters, skip each part's headers and write the rest to disk. The file content is binary, so none of this can use string functions that stop at `\0`.
 
 ## Testing and Debugging
 
-I used several tools to test and debug:
+What we used:
 
 - **Postman**: Sending custom HTTP requests
 - **curl**: Command-line testing
-- **Siege**: Load testing with thousands of concurrent connections
+- **Siege**: load testing, to make sure the server stays up and doesn't leak under many concurrent clients
 - **Wireshark**: Inspecting raw TCP packets
 - **Web browsers**: Real-world testing
 
 ## Conclusion
 
-Building a web server from scratch was one of the most rewarding projects I've completed. It gave me deep insights into:
+Webserv changed how I read HTTP. Before, a request was a URL and maybe some JSON. After, it was bytes arriving in an order I didn't control, which my code had to put together before it could even know what was being asked.
 
-- How the internet actually works at the protocol level
-- Why certain design decisions matter (like non-blocking I/O)
-- How production servers like NGINX achieve high performance
-- The complexity hiding behind simple HTTP requests
+A few things I'd tell someone starting the project:
 
-If you're interested in systems programming, networking, or just want to understand the web better, I highly recommend building something like this. The knowledge you gain is invaluable.
+- Write the `select()` loop and a server that answers every request with a fixed `200 OK` first. Add everything else on top of it.
+- Never read or write a descriptor outside the loop, including CGI pipes. That's where most of the evaluation questions go.
+- Compare your answers with NGINX's on the same config. It settles most "what should this return?" debates.
 
-### Key Takeaways
-
-1. **HTTP is deceptively simple**: The protocol looks straightforward, but handling edge cases correctly is challenging
-2. **I/O multiplexing is powerful**: `select()` allows handling thousands of connections efficiently
-3. **State machines are your friend**: Parsing protocols incrementally with state machines is the industry standard
-4. **Error handling matters**: A robust server gracefully handles malformed input
-5. **Configuration is key**: Making behavior configurable makes your server flexible and reusable
-
-### Resources
-
-If you want to learn more or build your own server, check out these resources:
+## Resources
 
 - [Beej's Guide to Network Programming](https://beej.us/guide/bgnet/)
-- [RFC 9110 - HTTP Semantics](https://www.rfc-editor.org/info/rfc9110)
-- [RFC 9112 - HTTP/1.1](https://www.rfc-editor.org/info/rfc9112)
-- [HTTP and CGI Explained](https://www.garshol.priv.no/download/text/http-tut.html)
-- [NGINX Documentation](https://nginx.org/en/docs/)
-
-The full source code is available on [GitHub](https://github.com/jdecorte-be/webserv). Feel free to explore, learn, and even contribute!
-
+- [RFC 9110: HTTP Semantics](https://www.rfc-editor.org/info/rfc9110)
+- [RFC 9112: HTTP/1.1](https://www.rfc-editor.org/info/rfc9112)
+- [RFC 3875: CGI 1.1](https://www.rfc-editor.org/info/rfc3875)
+- [NGINX documentation](https://nginx.org/en/docs/)

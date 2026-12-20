@@ -1,52 +1,30 @@
 ---
-title: 'Dynamic Mach-O ARM64 Packer'
+title: 'woody-woodpacker: A Mach-O Packer for macOS ARM64'
 date: '2025-01-10'
-tags: ['arm64', 'malware-dev', 'macho', 'binary-injection']
+tags: ['arm64', '42-school', 'binary-injection', 'macho', 'assembly']
 draft: false
+summary: "The macOS ARM64 half of the woody-woodpacker 42 project: the Mach-O format, injecting an LC_LOAD_DYLIB load command, and the code-signing wall macOS puts in the way."
 images: ['/static/images/portfolio/woody/main.avif']
-summary: "Building a Mach-O packer for macOS ARM64 binaries: dynamic library injection, binary manipulation, and the internal structure of macOS executables."
 ---
 
 <GithubCard repo="jdecorte-be/woody-woodpacker" />
 
 <Callout type="caution">
-The information you gather from this blog, all the techniques, proofs-of-concept code, or whatever else you may possibly find here, are _strictly_ for educational purposes. I do not condone the usage of anything you might gather from this blog for malicious purposes. I've made this blog therein, to consolidate my learning by teaching it to the world.
-</Callout> 
+Everything here is for learning. woody-woodpacker was a 42 project about how executables are laid out, run only on binaries you own on your own machine.
+</Callout>
 
-## Why This Matters
+## Introduction
 
-Ever wondered how malware authors hide their code, or how legitimate software protects intellectual property? The answer often lies in binary packing—a technique that compresses, encrypts, or otherwise transforms executables. This project takes you on a deep dive into creating your own Mach-O packer for macOS ARM64 binaries.
+woody-woodpacker is a 42 project about injecting code into an executable so it runs before the original program. I'd already done the [Linux x86-64 version](/writeups/x86-injection), which finds a code cave in an ELF file and drops a self-decrypting stub into it. This post is the macOS ARM64 version.
 
-**What You'll Learn:**
-- Master the Mach-O file format inside and out
-- Implement dynamic library injection techniques
-- Create a working packer that encrypts and decrypts code at runtime
-- Navigate code signing challenges on modern macOS
-- Debug and validate binary modifications with professional tools
+The two platforms share the idea but almost nothing else. ELF and Mach-O are different formats, and macOS adds a problem Linux doesn't have: code signing. So on macOS I took a different route to running my own code first, injecting a dynamic library with an `LC_LOAD_DYLIB` load command, and most of the real fight turned out to be with the signature rather than the format.
 
-**Prerequisites:** Basic C programming, familiarity with command-line tools, and curiosity about how executables work at the lowest level.
+## The Mach-O Format
 
----
-
-## Understanding Mach-O
-
-Welcome to the world of Mach-O files! Before we can dive into code injection or create something as cool as your own packer, we need to get our hands dirty and understand the intricate structure of these binaries. Think of this as your blueprint for understanding how macOS executables work under the hood.
-
-By the end of this guide, you'll not only feel comfortable navigating a Mach-O file, but also confident in modifying one. Let's jump in.
-
-## What's a Mach-O File, Really?
-
-Imagine a Mach-O file as a well-organized toolbox. Inside, you've got everything macOS needs to:
-
-1. Load the program into memory.
-2. Resolve any external dependencies (like dynamic libraries).
-3. Protect the program with security features.
-4. Execute the program starting at the right place.
-
-It's a modular format, which means every piece has a job, and the system knows exactly where to find it. This precision makes Mach-O files powerful but also a little tricky to work with—mess up one part, and the whole thing might crash. That's why understanding its structure is so crucial.
+A Mach-O file tells macOS everything it needs to load and run the program: how to map it into memory, which dynamic libraries to pull in, where execution starts, and how to check the binary hasn't been tampered with. Every piece has a fixed place, which is what makes the format both predictable to parse and unforgiving when you get an offset or a size wrong.
 
 <div style={{ backgroundColor: '#d3d3d3', padding: '1rem', borderRadius: '0.5rem' }}>
-  <Image src="/static/images/writeups/macho-injection/1.avif" alt="description" width={800} height={400} />
+  <Image src="/static/images/writeups/macho-injection/1.avif" alt="High-level structure of a Mach-O file" width={800} height={400} />
 </div>
 
 ### Memory Layout Visualization
@@ -75,28 +53,22 @@ When a Mach-O binary loads, macOS maps it into memory following this structure:
 └─────────────────────────┘
 ```
 
-### **Peeking Inside a Mach-O File**
+### The Pieces
 
-To understand a Mach-O file, let's break it down into its major components. Each part serves a specific purpose, like gears in a machine.
+#### 1. The Header
 
-#### **1. The Header: The File's Introduction**
-
-The header is the very first thing you'll find in a Mach-O file. It's like the front page of a book—it tells the system what kind of file it's dealing with. Here are some important details stored in the header:
+The header is the first thing in the file, and the first thing the loader reads. It holds:
 
 * **Magic Number**: Identifies the file as a Mach-O binary (e.g., `MH_MAGIC_64` for 64-bit files).
 * **CPU Type and Subtype**: Specifies the architecture (like ARM64 for Apple Silicon).
 * **File Type**: Indicates whether it's an executable, library, or object file.
 * **Load Command Info**: Includes how many load commands follow and their total size.
 
-The header is small but mighty. It's the first thing the system reads, so if it's corrupted, the program won't even start.
+If the header is wrong, the program won't start at all. You can inspect it with `otool -h`:
 
-**How to Inspect It:** Want to see the header of a Mach-O file? Use `otool` like this:
+<Image src="/static/images/writeups/macho-injection/2.avif" alt="otool -h output showing a Mach-O header" width={800} height={400} />
 
-<Image src="/static/images/writeups/macho-injection/2.avif" alt="description" width={800} height={400} />
-
-### Example: Reading the Mach-O Header
-
-Here's how to programmatically read and validate a Mach-O header:
+And read it in C, which is what the parser does before touching anything else:
 
 ```c
 #include <mach-o/loader.h>
@@ -139,9 +111,9 @@ int validate_macho_header(const char *filepath) {
 }
 ```
 
-#### **2. Load Commands: The Brain of the Binary**
+#### 2. Load Commands
 
-Right after the header, you'll find the load commands. These are the real instructions for the operating system. They tell it how to:
+Right after the header come the load commands: the actual instructions to the loader. They say how to:
 
 * Map the binary into memory.
 * Handle external libraries.
@@ -154,14 +126,12 @@ Some of the most common load commands include:
 * **LC\_MAIN**: Tells the system where to start execution.
 * **LC\_CODE\_SIGNATURE**: Holds the code signature to verify the binary's integrity.
 
-**Why Load Commands Matter:** When you're injecting code or adding functionality, these commands will likely be the first thing you modify. For instance, adding a new library involves inserting an `LC_LOAD_DYLIB` command. Want to redirect execution? You'll tweak the `LC_MAIN` command.
+These are what you modify to inject code. Adding a library means inserting an `LC_LOAD_DYLIB` command; changing where execution starts means touching `LC_MAIN`. `otool -l` lists them all:
+<Image src="/static/images/writeups/macho-injection/3.avif" alt="otool -l output listing a Mach-O binary's load commands" width={800} height={400} />
 
-**Toolbox Tip:** Run this command to list all load commands in a Mach-O file:
-<Image src="/static/images/writeups/macho-injection/3.avif" alt="description" width={800} height={400} />
+#### 3. Segments and Sections
 
-#### **3. Segments and Sections: The Binary's Organization**
-
-Segments are like the big rooms in a house, and sections are the furniture inside them. Segments divide the binary into logical regions, such as:
+Segments split the binary into regions with their own memory permissions; sections are the subdivisions inside them:
 
 * **`__TEXT` Segment**: Where the program's code lives. This segment is read-only and executable.
   * `__text Section`: The actual machine instructions.
@@ -175,39 +145,19 @@ Segments are like the big rooms in a house, and sections are the furniture insid
 **Why They Matter:** If you're injecting code, you'll likely add it to the `__TEXT` segment or create a new segment altogether. Segments also dictate permissions (read, write, execute), so you'll need to ensure your modifications don't break these rules.
 </Callout>
 
-**4. Entry Point: Where the Magic Starts**
+#### 4. Entry Point
 
-The entry point is where the system starts executing your program. It's defined by the `LC_MAIN` load command, which provides the offset to the starting function. This is the heart of the binary, and modifying it is common in code injection.
-
-Here's what you'll do when injecting:
+The entry point, where execution starts, is set by `LC_MAIN` as an offset into the file. Redirecting it is one way to run your own code first:
 
 1. Redirect the entry point to point to your custom loader.
 2. Have your loader do its thing (decrypting, decompressing, etc.).
 3. Jump back to the original entry point to resume normal execution.
 
----
+## Injecting a Dynamic Library
 
-## **The Mach-O Packer: Advanced Techniques**
+Instead of carving a stub into the file like on Linux, the approach here is to make the binary load an extra dynamic library. macOS already loads a program's dylibs at startup, and a dylib can have a constructor that runs before `main`. Add an `LC_LOAD_DYLIB` command pointing at my own dylib, and the loader runs my constructor for free, as if the library had always been a dependency.
 
-Now that you have a solid understanding of the Mach-O file structure, let's take it up a notch and explore advanced techniques. These are the methods that transform basic binary modifications into powerful, functional injections. By mastering these tricks, you'll not only be able to manipulate Mach-O files but also handle the challenges that come with making those changes while keeping the binary operational.
-
-## **Advanced Mach-O Tricks: Dynamic Injection**
-
-In this section, we focus on the art of dynamic injection—adding a dynamic library to an existing Mach-O binary. This is the core of the **WoodyWoodpacker** project and an essential skill for modifying macOS executables. Dynamic library injection allows you to extend the functionality of a program without rewriting its original code, making it a powerful tool for customization, testing, or, in our case, creating a dynamic injection system.
-
-Let's break down the techniques, challenges, and best practices to seamlessly inject a library into a Mach-O binary.
-
-### **What is Dynamic Library Injection?**
-
-Dynamic library injection involves modifying a Mach-O binary to include a new `LC_LOAD_DYLIB` load command. This command instructs macOS to load a specified dynamic library at runtime. Once loaded, the library's functions become accessible to the binary, allowing you to introduce new behavior or augment existing functionality.
-
-In essence, you're embedding a new dependency into the binary. The operating system will treat this library as if it were always part of the program.
-
----
-
-### **Injecting a Dynamic Library: The Process**
-
-Dynamic injection involves a few key steps:
+That's the whole trick. The work is in editing the file without breaking it:
 
 1. **Extend the Load Commands**: Add a new `LC_LOAD_DYLIB` command to reference your library.
 2. **Adjust the Mach-O Header**: Update the number and size of load commands in the header.
@@ -216,11 +166,9 @@ Dynamic injection involves a few key steps:
 
 ---
 
-**Step 1: Extending the Load Commands**
+### Step 1: Add the Load Command
 
-The first step in dynamic injection is adding an `LC_LOAD_DYLIB` load command. This command contains the library path and metadata, such as the library's compatibility and current version.
-
-A typical `LC_LOAD_DYLIB` command structure looks like this:
+An `LC_LOAD_DYLIB` command carries the library path and a bit of version metadata:
 
 ```c
 struct dylib_command {
@@ -235,13 +183,11 @@ struct dylib_command {
 };
 ```
 
-To add this command, locate the end of the existing load commands, append the `LC_LOAD_DYLIB` structure, and write the library path. Ensure the `cmdsize` includes the size of the structure and the library path, padded to alignment.
+I append it right after the existing load commands. `cmdsize` has to cover the struct plus the path string, padded to a multiple of 8. The space it goes into is the padding between the last load command and the start of `__text`, which is why there's usually just enough room without resizing anything.
 
----
+### Step 2: Fix the Header
 
-#### **Step 2: Adjusting the Mach-O Header**
-
-The Mach-O header specifies the total number and size of load commands. After adding the new load command, update these fields to reflect the changes:
+The header counts the load commands, so after adding one it has to be updated, or the loader stops reading before it reaches the new command:
 
 * Increment the `ncmds` field to include the new command.
 * Add the size of the new load command to `sizeofcmds`.
@@ -257,15 +203,9 @@ fseek(binary_file, 0, SEEK_SET);
 fwrite(&header, sizeof(header), 1, binary_file);
 ```
 
----
+### Step 3: Write the Path
 
-#### **Step 3: Writing the Library Path**
-
-The `LC_LOAD_DYLIB` command includes an offset to the library path, which must be appended to the binary. The path must be null-terminated and padded to maintain alignment.
-
-For instance, if you're injecting a library located at `/usr/local/lib/my_library.dylib`, ensure the path fits within the allocated space. If not, you may need to extend the binary.
-
-Here's how you might append a library path:
+The command stores the path as an offset past the end of the struct. The string is null-terminated and padded:
 
 ```c
 char library_path[] = "/usr/local/lib/my_library.dylib";
@@ -273,32 +213,20 @@ size_t path_size = strlen(library_path) + 1;  // Include null terminator
 fwrite(library_path, path_size, 1, binary_file);
 ```
 
----
+### Step 4: Check It
 
-#### **Step 4: Testing the Injection**
-
-Dynamic library injection isn't complete until you test your changes. Load the modified binary in a debugger or simply run it to ensure that:
-
-* The library loads without errors.
-* The program executes as expected.
-* The new functionality introduced by the library is active.
-
-Using `otool`, you can confirm that your library was successfully added:
+`otool -L` lists a binary's dynamic libraries. After injection, mine shows up next to the originals:
 
 ```bash
 otool -L modified_binary
 ```
 
-You should see your injected library listed alongside the binary's original dependencies.
+If it's there and the program still runs, the constructor ran before `main`.
 
----
+## Where It Went Wrong
 
-### **Common Pitfalls in Dynamic Injection**
-
-#### Problem 1: Library Not Found at Runtime
-**Symptom:** `dyld: Library not loaded` error
-
-**Solution:** Use absolute paths or `@rpath`, `@executable_path`, or `@loader_path` prefixes
+### `dyld: Library not loaded`
+A plain filename isn't enough; dyld doesn't know where to look. The fix is an absolute path, or one of the special prefixes like `@executable_path`:
 
 ```c
 // Instead of:
@@ -308,10 +236,8 @@ char library_path[] = "libmylibrary.dylib";
 char library_path[] = "@executable_path/libmylibrary.dylib";
 ```
 
-#### Problem 2: Segment Alignment Issues
-**Symptom:** Binary crashes with EXC_BAD_ACCESS
-
-**Solution:** Ensure all segments are page-aligned (4096 bytes on ARM64)
+### `EXC_BAD_ACCESS` on launch
+Usually an alignment mistake. Segments have to stay page-aligned (16 KB on Apple Silicon, though the old 4 KB page shows up in plenty of examples):
 
 ```c
 // Calculate aligned size
@@ -321,40 +247,22 @@ size_t align_to_page(size_t size) {
 }
 ```
 
-#### Problem 3: Code Signature Invalidation
-**Symptom:** "code signature invalid" error on execution
-
-**Solution:** Remove LC_CODE_SIGNATURE or re-sign with ad-hoc signature
+### "code signature invalid"
+This is the one that cost me the most time, and the real difference from the Linux version. macOS records a hash of the binary in `LC_CODE_SIGNATURE`, and any edit invalidates it, so the kernel refuses to run the file. On Apple Silicon you can't simply strip the signature either, because arm64e binaries must be signed at all. The workable path for development is to re-sign ad-hoc after editing:
 
 ```bash
-# Remove code signature
-codesign --remove-signature woody
-
-# Or re-sign with ad-hoc signature (for development only)
+# Re-sign ad-hoc after editing (development only)
 codesign -s - woody
+
+# ...or drop the signature entirely, which only works on some binaries
+codesign --remove-signature woody
 ```
 
----
+Re-signing ad-hoc after every injection became a fixed last step of the tool. It's also the honest lesson of the macOS version: the format is the easy part, and code signing is the system actively trying to stop you from doing exactly this.
 
-### **Challenges and Considerations**
+## The Workflow, Start to Finish
 
-#### **Alignment and Padding**
-
-Mach-O binaries are highly sensitive to alignment. Ensure that the library path and load command are properly padded to align with memory boundaries. Failure to do so can corrupt the binary.
-
-#### **File Size Limits**
-
-Extending the binary may require resizing its segments. If there isn't enough space for your library path, you might need to move or realign existing sections.
-
-#### **Code Signing**
-
-Modifying a Mach-O binary invalidates its code signature. To bypass this, you can remove the `LC_CODE_SIGNATURE` command. However, this disables macOS security checks and should only be used in controlled environments.
-
----
-
-## Building Your Own Packer: Step-by-Step Workflow
-
-### Phase 1: Analysis (Preparation)
+### 1. Look at the target
 1. **Identify the target binary structure**
    ```bash
    otool -h target_binary          # View header
@@ -367,8 +275,8 @@ Modifying a Mach-O binary invalidates its code signature. To bypass this, you ca
    - Identify available padding or cave spaces
    - Check for existing dynamic libraries
 
-### Phase 2: Payload Development
-1. **Create your injection library**
+### 2. Write the payload dylib
+The constructor runs before `main`, which is where the `....WOODY....` print lives:
    ```c
    // payload.c - Simple loader stub
    __attribute__((constructor))
@@ -378,18 +286,15 @@ Modifying a Mach-O binary invalidates its code signature. To bypass this, you ca
    }
    ```
 
-2. **Compile as dynamic library**
+Compile it as a dylib:
    ```bash
    clang -shared -o libwoody.dylib payload.c -arch arm64
    ```
 
-### Phase 3: Binary Modification
-1. **Parse the Mach-O structure**
-2. **Add LC_LOAD_DYLIB command**
-3. **Update header metadata**
-4. **Write modified binary**
+### 3. Edit the binary
+Parse the Mach-O, add the `LC_LOAD_DYLIB` command, fix the header, write the file, then re-sign it ad-hoc.
 
-### Phase 4: Testing & Validation
+### 4. Test
 ```bash
 # Verify structure
 otool -L woody                      # Check dynamic libraries
@@ -401,9 +306,7 @@ lldb woody
 (lldb) image list                   # Verify library loaded
 ```
 
----
-
-## Project Structure Explained
+## How the Code Is Organized
 
 ```
 42-WoodyWoodpacker/
@@ -433,11 +336,13 @@ lldb woody
 **encryption.c** - Encrypts target sections and embeds decryption keys
 
 
----
+## Conclusion
 
-## Resources for Deep Diving
+Doing the same project twice, once on Linux and once on macOS, taught me more than either would have alone. On ELF the hard part was the mechanics of injection, the code cave and the offset math. On Mach-O the mechanics were almost easy by comparison, and the hard part was a whole security layer, code signing, that exists specifically to make this fail. The format is only half the story; the operating system's opinion about what you're doing is the other half.
 
-### Essential Documentation
+## Resources
+
+### Documentation
 - [Apple's Mach-O Programming Topics](https://developer.apple.com/library/archive/documentation/DeveloperTools/Conceptual/MachOTopics/)
 - [OS X ABI Mach-O File Format Reference](https://github.com/aidansteele/osx-abi-macho-file-format-reference)
 - [LLVM's Mach-O Definition](https://github.com/llvm/llvm-project/blob/main/llvm/include/llvm/BinaryFormat/MachO.h)

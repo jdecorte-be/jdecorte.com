@@ -1,34 +1,33 @@
 ---
-title: 'x86-64 ELF Binary Packer'
+title: 'woody-woodpacker: An ELF Packer for x86-64 Linux'
 date: '2025-01-10'
-tags: ['x86-64', 'malware-dev', 'linux', 'binary-injection']
+tags: ['x86-64', '42-school', 'binary-injection', 'linux', 'assembly']
 draft: false
+summary: "How I wrote a self-decrypting ELF packer for 42: find a code cave, inject a stub in x86-64 assembly, XOR-encrypt .text, and move the entry point to the stub."
 images: ['/static/images/portfolio/death/main2.avif']
-summary: "Build your own ELF packer for x86-64 Linux. Learn binary manipulation, shellcode injection, and executable file structure through hands-on implementation."
 ---
 
 <GithubCard repo="jdecorte-be/woody-woodpacker" />
 
 <Callout type="caution">
-The information you gather from this blog, all the techniques, proofs-of-concept code, or whatever else you may possibly find here, are _strictly_ for educational purposes. I do not condone the usage of anything you might gather from this blog for malicious purposes. I've made this blog therein, to consolidate my learning by teaching it to the world.
-</Callout> 
+Everything here is for learning. woody-woodpacker was a 42 project about how executables are laid out, not a tool to attack anyone, and it only ever runs on binaries you own on your own machine.
+</Callout>
 
----
+## Introduction
 
-## The Core Challenge
+woody-woodpacker is the 42 project that got me to actually read the ELF format instead of treating executables as opaque blobs. The task: write a program that takes an ELF binary, injects a bit of my own code, and makes that code run first, before handing control back to the original program as if nothing happened. To prove the injection worked, the stub prints `....WOODY....` and then decrypts the real code, which it had encrypted at pack time.
 
-You have a binary file on disk. You want to:
-1. **Insert your own code** (shellcode) into it
-2. **Make it execute** before the original program
-3. **Return control** to the original program seamlessly
+This is the Linux x86-64 version. I also did the [macOS ARM64 version](/writeups/macho-injection), which hits the same ideas against a very different file format.
 
-Think of it like hijacking a train: you board it at the station, do your thing during the ride, then let the original passengers continue to their destination.
+The whole thing comes down to three steps:
 
----
+1. Put a stub (the shellcode) somewhere in the file.
+2. Make the program jump to the stub when it starts.
+3. Have the stub do its work, then jump to the program's real entry point.
 
-## Understanding the Landscape
+## The ELF File, and Where There's Room
 
-### What You're Working With
+### The layout
 
 When you open an ELF binary, you see:
 
@@ -42,7 +41,7 @@ When you open an ELF binary, you see:
 │  .rodata section (constants)        │
 │  .data section (variables)          │
 ├─────────────────────────────────────┤
-│  Padding/Alignment (0x00 bytes)     │  ← **GOLD MINE FOR INJECTION**
+│  Padding/Alignment (0x00 bytes)     │  ← the code cave
 ├─────────────────────────────────────┤
 │  .got/.plt (dynamic linking)        │
 │  .bss (uninitialized data)          │
@@ -51,13 +50,11 @@ When you open an ELF binary, you see:
 └─────────────────────────────────────┘
 ```
 
-<Image src="/static/images/writeups/x86-injection/header.avif" alt="description" width={800} height={400} />
+<Image src="/static/images/writeups/x86-injection/header.avif" alt="ELF file layout showing headers, sections, and the padding between segments" width={800} height={400} />
 
-The **padding** exists because segments must align to page boundaries (4096 bytes). This creates "code caves" - empty spaces where we can hide our shellcode.
+That padding exists because `PT_LOAD` segments have to align to page boundaries (4096 bytes), so there is almost always some unused space between the end of one segment's data and the start of the next. That gap is a *code cave*: room for a stub that's already inside an executable, mapped region, so I don't have to add a new segment.
 
----
-
-## Step-by-Step Injection Process
+## The Injection, Step by Step
 
 ### Step 1: Find the Code Cave
 
@@ -87,13 +84,11 @@ for (int i = 0; i < elf_header->e_phnum; i++) {
 }
 ```
 
-**Why the executable segment?** Because our shellcode needs **execute permission**. If we inject into a data segment, the CPU will refuse to run it (NX protection).
-
----
+I target the executable segment on purpose: the stub needs execute permission. Inject it into a data segment and the CPU refuses to run it, because of NX (the no-execute bit).
 
 ### Step 2: Craft the Shellcode
 
-Your shellcode must be **position-independent** (work at any memory address) and **self-contained** (no library calls).
+The stub has two hard constraints. It has to be position-independent, because I don't know its final address until inject time, and it can't call libc, because it runs before the loader has set anything up. So it talks to the kernel directly with syscalls.
 
 #### The Anatomy of x86-64 Shellcode
 
@@ -149,18 +144,16 @@ text_size:      dq 0x0000000000000000  ; Placeholder for .text size
 original_entry: dq 0x0000000000000000  ; Placeholder for real entry
 ```
 
-#### Why `lea rsi, [rel msg]`?
+#### Why `lea rsi, [rel msg]` and not `mov`?
 
-**Problem**: If you use `mov rsi, msg`, the assembler generates an absolute address like `0x401000`. But when your shellcode is injected, it might load at `0x500000`, making the address wrong.
+If you write `mov rsi, msg`, the assembler generates an absolute address like `0x401000`. But when your shellcode is injected, it might load at `0x500000`, making the address wrong.
 
-**Solution**: `[rel msg]` means "calculate offset from current instruction pointer (RIP)". This works anywhere:
+`[rel msg]` instead means "the address `msg` bytes away from the current instruction pointer (RIP)", which is correct wherever the code lands:
 ```
 At address 0x401000:  lea rsi, [rip + 50]  → rsi = 0x401032
 At address 0x500000:  lea rsi, [rip + 50]  → rsi = 0x500032
 ```
-The **relative offset** (50 bytes) stays the same!
-
----
+The offset from RIP is baked in at assembly time and stays correct at runtime, which is exactly what injected code needs.
 
 ### Step 3: Compile to Raw Bytes
 
@@ -178,13 +171,11 @@ objcopy -O binary -j .text shellcode shellcode.bin
 xxd shellcode.bin
 ```
 
-**Result**: You get pure machine code like:
+Which gives pure machine code, no ELF wrapper:
 ```
 48 31 c0 b0 01 bf 01 00 00 00 48 8d 35 0a 00 00
 00 ba 0e 00 00 00 0f 05 48 8b 35 00 00 00 00 ...
 ```
-
----
 
 ### Step 4: Inject into the Binary
 
@@ -220,11 +211,9 @@ printf("Shellcode will execute at: 0x%lx\n", shellcode_vaddr);
 memcpy(file + cave_offset, shellcode, sc_size);
 ```
 
----
+### Step 5: Patch the Placeholders
 
-### Step 5: Patch the Shellcode Placeholders
-
-Remember those `dq 0x0000000000000000` placeholders? Now we fill them:
+The stub was assembled with zeroed placeholders for the key, the `.text` address and size, and the original entry point. Now that those values are known, I write them in:
 
 ```c
 // Find where each placeholder is in the shellcode
@@ -254,9 +243,7 @@ memcpy(file + cave_offset + TEXT_SIZE_OFFSET, &text_size, 8);
 memcpy(file + cave_offset + ENTRY_OFFSET, &original_entry, 8);
 ```
 
----
-
-### Step 6: Encrypt the .text Section
+### Step 6: Encrypt .text
 
 ```c
 uint8_t *text_start = file + text_section->sh_offset;
@@ -265,22 +252,20 @@ for (size_t i = 0; i < text_size; i++) {
 }
 ```
 
-**Now the program is broken!** If you run it, it will crash because the code is encrypted garbage. That's why we need...
+At this point the program is deliberately broken: its real code is XOR'd garbage. It only works again once the stub decrypts it at runtime, which is the next step's job.
 
----
-
-### Step 7: Hijack the Entry Point
+### Step 7: Repoint the Entry
 
 ```c
-// Change where the program starts executing
-ehdr->e_entry = shellcode_vaddr;  // Point to OUR code instead!
+// The program now starts at the stub instead of its real code
+ehdr->e_entry = shellcode_vaddr;
 
 // Save the modified binary
 munmap(file, st.st_size);
 close(fd);
 ```
 
-**What happens now when someone runs the binary?**
+Running the packed binary now goes:
 
 ```
 1. OS loads the ELF into memory
@@ -291,9 +276,7 @@ close(fd);
 6. Original program runs normally
 ```
 
----
-
-## Visual Flow Diagram
+## Before and After
 
 ### Before Injection
 ```
@@ -341,9 +324,7 @@ File:                          Memory:
                               └──────────────┘
 ```
 
----
-
-## Key Concepts Explained
+## A Few Things Worth Spelling Out
 
 ### 1. File Offset vs Virtual Address
 
@@ -426,9 +407,7 @@ For **function calls** (if you needed libc):
 | `r8`  | Arg 5 |
 | `r9`  | Arg 6 |
 
----
-
-## Common Pitfalls
+## Mistakes I Made
 
 ### ❌ Using Absolute Addresses
 ```nasm
@@ -469,9 +448,7 @@ _start:
     jmp [original_entry]
 ```
 
----
-
-## Testing Your Injection
+## Testing
 
 ```bash
 # 1. Verify shellcode runs standalone
@@ -494,4 +471,10 @@ objdump -d woody > packed.asm
 diff orig.asm packed.asm  # .text should differ
 ```
 
-<Image src="/static/images/writeups/x86-injection/vimdiff.avif" alt="description" width={800} height={400} />
+<Image src="/static/images/writeups/x86-injection/vimdiff.avif" alt="vimdiff of the original and packed .text sections, showing the encrypted bytes" width={800} height={400} />
+
+## Conclusion
+
+The satisfying part of this project is the moment the packed binary prints `....WOODY....` and then exits with the original program's exit code: proof that the stub ran, decrypted the real code in place, and jumped into it. Getting there meant understanding the difference between a file offset and a virtual address well enough to compute one from the other in my sleep, which is the single idea the whole project rests on.
+
+The [Mach-O version](/writeups/macho-injection) was the natural next step, and seeing the same plan play out against Apple's format made both file formats click in a way reading a spec never did.

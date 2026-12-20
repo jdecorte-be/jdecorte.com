@@ -6,11 +6,11 @@
 
 - [AWS, Explained: How the Pieces Fit Together](https://jdecorte.com/writeups/aws-fundamentals): AWS has over 200 services, but a small core does most of the work. A practical mental model of accounts, IAM, Regions, VPCs, compute, storage and data, and how they combine into a real web application, plus where the bill actually comes from.
 - [BGP at Doors of Autonomous Systems Is Simple](https://jdecorte.com/writeups/bgp): Build VXLAN tunnels and a BGP EVPN control plane in GNS3, the same data center networking techniques major cloud providers run in production.
-- [Dynamic Mach-O ARM64 Packer](https://jdecorte.com/writeups/macho-injection): Building a Mach-O packer for macOS ARM64 binaries: dynamic library injection, binary manipulation, and the internal structure of macOS executables.
-- [x86-64 ELF Binary Packer](https://jdecorte.com/writeups/x86-injection): Build your own ELF packer for x86-64 Linux. Learn binary manipulation, shellcode injection, and executable file structure through hands-on implementation.
-- [webserv: An HTTP/1.1 Web Server in C++98](https://jdecorte.com/writeups/webserv): Building a production-grade HTTP/1.1 web server from scratch in C++98: TCP sockets, I/O multiplexing with select(), HTTP parsing, and CGI support.
-- [Minishell: Building a Bash Clone in C](https://jdecorte.com/writeups/minishell): Building a Bash-like shell from scratch in C: pipes, process management, signal handling, redirections, and command execution.
-- [get_next_line: How Static Buffers Work in C](https://jdecorte.com/writeups/get-next-line): Reading huge files line by line without crashing: how 42 School's get_next_line uses static variables and buffer management to persist memory across calls.
+- [woody-woodpacker: A Mach-O Packer for macOS ARM64](https://jdecorte.com/writeups/macho-injection): The macOS ARM64 half of the woody-woodpacker 42 project: the Mach-O format, injecting an LC_LOAD_DYLIB load command, and the code-signing wall macOS puts in the way.
+- [woody-woodpacker: An ELF Packer for x86-64 Linux](https://jdecorte.com/writeups/x86-injection): How I wrote a self-decrypting ELF packer for 42: find a code cave, inject a stub in x86-64 assembly, XOR-encrypt .text, and move the entry point to the stub.
+- [webserv: Writing an HTTP/1.1 Server in C++98](https://jdecorte.com/writeups/webserv): How I wrote an HTTP/1.1 server in C++98 for 42: one select() loop for every socket, an incremental request parser, an NGINX-style config file, and CGI.
+- [Minishell: Writing a Small Bash in C](https://jdecorte.com/writeups/minishell): How I wrote a Bash-like shell in C for 42: fork and exec, pipes, redirections, heredocs, signals, and the parsing that ties them together.
+- [get_next_line: Reading a File One Line at a Time in C](https://jdecorte.com/writeups/get-next-line): How I wrote get_next_line for 42: a C function that returns one line per call, using a static buffer to keep the leftover bytes between calls.
 
 ## Pages
 

@@ -99,7 +99,7 @@ const TAG_COLORS = [
 
 const TAG_COLOR_OVERRIDES: Record<string, number> = {
 	arm64: 5, // Monokai Blue
-	"malware-dev": 11, // Monokai Red
+	"42-school": 11, // Monokai Red
 	macho: 4, // Monokai Purple
 	"binary-injection": 3, // Monokai Orange
 	"x86-64": 8, // Monokai Teal

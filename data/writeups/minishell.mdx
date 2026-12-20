@@ -1,39 +1,36 @@
 ---
-title: 'Minishell: Building a Bash Clone in C'
+title: 'Minishell: Writing a Small Bash in C'
 date: '2022-04-18'
-tags: ['C', 'Unix', 'Systems Programming', 'Shell', 'Process Management']
+tags: ['c', '42-school', 'unix', 'systems-programming', 'processes']
 draft: false
+summary: "How I wrote a Bash-like shell in C for 42: fork and exec, pipes, redirections, heredocs, signals, and the parsing that ties them together."
 images: ['/static/images/portfolio/minishell/session-poster.avif']
-summary: "Building a Bash-like shell from scratch in C: pipes, process management, signal handling, redirections, and command execution."
 ---
 
 <GithubCard repo="jdecorte-be/minishell" />
 
 ## Introduction
 
-Ever wondered how your terminal shell actually works? How does it parse commands, execute programs, handle pipes, and manage processes? **Minishell** is a 42 school project that challenges you to build your own mini version of Bash from scratch in C. It's an incredible journey into the depths of Unix systems programming.
+Minishell is the 42 project where you write your own shell, modeled on Bash. It's usually done in pairs, and it's the first project where a small mistake (one file descriptor left open) makes the program hang with no error message at all.
 
-This project implements a functional shell program that handles command parsing and execution, pipes and redirections, environment variable expansion, built-in commands (cd, echo, pwd, export, unset, env, exit), signal handling (Ctrl-C, Ctrl-D, Ctrl-\), and process management with proper cleanup.
+The shell has to:
 
-In this article, I'll walk through the key concepts and implementation challenges of building a shell, from understanding processes and pipes to handling signals and building command pipelines.
+- show a prompt with history (up and down arrows, through readline)
+- find and run programs from `PATH`, or by relative or absolute path
+- handle pipes (`|`) and the redirections `<`, `>`, `>>` and `<<` (heredoc)
+- expand `$VAR` and `$?`, and respect single and double quotes
+- implement the builtins `echo -n`, `cd`, `pwd`, `export`, `unset`, `env` and `exit`
+- react to Ctrl-C, Ctrl-D and Ctrl-\ the way Bash does
 
-## Project Overview
+Some things are explicitly out of scope: `;`, `\`, and in the mandatory part `&&`, `||` and wildcards.
 
-Minishell is a miniature shell program based on Bash that supports:
-
-**Core Features:**
-The shell provides an interactive prompt with command history (up and down arrows), executes both system executables from the environment (`ls`, `cat`, `grep`, etc.) and local executables (`./minishell`), and includes builtin commands with their essential options. It supports pipes (`|`) for chaining commands, redirections (`>`, `>>`, `<`, `<<`), environment variable expansion (`$USER`, `$VAR`), exit status tracking (`$?`), and signal handling for user interrupts.
-
-**Limitations:**
-The project intentionally doesn't support backslashes, semicolons, logical operators (`&&`, `||`), or wildcards to keep the scope manageable while still covering the fundamental concepts.
+Most of the work is understanding a handful of system calls well enough to combine them. That's how this post is ordered: processes first, then pipes, signals and redirections, and finally the parser and the execution loop that use all of them.
 
 ## Understanding Processes
 
-Before diving into implementation, let's understand what processes are and how they work.
-
 ### What is a Process?
 
-A **process** is a program in execution. When you run a program, the system loads its instructions into RAM and executes them. The operating system manages all processes and allocates memory to each one independently—each has its own stack, heap, and instruction pointer.
+A **process** is a program in execution. When you run a program, the system loads its instructions into RAM and executes them. The operating system manages all processes and allocates memory to each one independently: each has its own stack, heap, and instruction pointer.
 
 You can view active processes with:
 
@@ -57,7 +54,7 @@ The `fork()` system call creates a new process by cloning the current one:
 pid_t fork(void);
 ```
 
-The return value is crucial: in the parent process, it returns the child's PID; in the child process, it returns 0; and on error, it returns -1.
+`fork()` returns twice: in the parent process, it returns the child's PID; in the child process, it returns 0; and on error, it returns -1.
 
 Here's a basic example:
 
@@ -95,7 +92,7 @@ int main(void)
 
 ![Fork Example Output](/static/images/minishell/fork-example.avif)
 
-**Important**: The child inherits the parent's instruction pointer, so it doesn't start from the beginning—it continues from where `fork()` was called!
+The child doesn't start from `main`. It continues from the line right after `fork()`, exactly like the parent, and only the return value tells them apart.
 
 ### Memory: Duplicated but Not Shared
 
@@ -130,7 +127,7 @@ This isolation is why we need inter-process communication mechanisms like pipes.
 
 ## Wait: Managing Child Processes
 
-After creating a child process, the parent should wait for it to finish. Otherwise, you can get **zombie processes**—terminated children whose exit status hasn't been collected.
+After creating a child process, the parent should wait for it to finish. Otherwise, you can get **zombie processes**, terminated children whose exit status hasn't been collected.
 
 When a parent doesn't wait for its children, they become zombies:
 
@@ -287,20 +284,20 @@ int main(void)
 
 ![Pipe Example Output](/static/images/minishell/pipe-example-output.avif)
 
-### Critical: Close Unused File Descriptors!
+### Close the Ends You Don't Use
 
-This is crucial and often the source of bugs. Each process must close the pipe ends it doesn't use: if all write ends aren't closed, `read()` will wait indefinitely instead of returning EOF, and if all read ends aren't closed, `write()` will block when the pipe is full.
+This caused most of my pipe bugs. Each process must close the pipe ends it doesn't use: if all write ends aren't closed, `read()` will wait indefinitely instead of returning EOF, and if all read ends aren't closed, `write()` will block when the pipe is full.
 
 ```c
 // Parent writes to pipe
-close(pipefd[0]);  // MUST close unused read end
+close(pipefd[0]);  // close the unused read end
 write(pipefd[1], data, size);
-close(pipefd[1]);  // MUST close when done
+close(pipefd[1]);  // close when done
 
 // Child reads from pipe
-close(pipefd[1]);  // MUST close unused write end
+close(pipefd[1]);  // close the unused write end
 read(pipefd[0], buffer, size);
-close(pipefd[0]);  // MUST close when done
+close(pipefd[0]);  // close when done
 ```
 
 If you forget to close unused file descriptors, you'll see output like this where the process hangs indefinitely:
@@ -416,11 +413,11 @@ close(pipe2[1]);
 
 ## Signal Handling
 
-Shells need to handle user interrupts gracefully. When you press Ctrl-C, you don't want to exit the shell—just the current command.
+When you press Ctrl-C, you want to stop the command that's running, not the shell itself.
 
 ### Understanding Signals
 
-A **signal** is an asynchronous notification sent to a process. Common signals include `SIGINT` (2, Interrupt via Ctrl-C), `SIGQUIT` (3, Quit via Ctrl-\), `SIGTERM` (15, Termination request), `SIGKILL` (9, Force kill that cannot be caught!), and `SIGSTOP` (19, Stop process that cannot be caught!).
+A **signal** is an asynchronous notification sent to a process. Common signals include `SIGINT` (2, Interrupt via Ctrl-C), `SIGQUIT` (3, Quit via Ctrl-\), `SIGTERM` (15, Termination request), `SIGKILL` (9, force kill, can't be caught) and `SIGSTOP` (19, stop, can't be caught).
 
 Here's a visual representation of how signals work at the system level:
 
@@ -430,7 +427,7 @@ It's important to understand that signals can be **pending**. When a signal is b
 
 ![Signal Pending](/static/images/minishell/signal-pending.avif)
 
-**Important**: There can only be one pending signal of any particular type. If multiple signals of the same type are sent while blocked, only one will be delivered when unblocked.
+Only one signal of any particular type. If multiple signals of the same type are sent while blocked, only one will be delivered when unblocked.
 
 ### The sigaction() Function
 
@@ -490,10 +487,10 @@ Example output showing signal handling:
 
 ### Signal Safety Rules
 
-Signal handlers are tricky! Follow these rules:
+A handler can run in the middle of any instruction in your program, so it has to be careful:
 
 1. **Keep handlers short and simple** - Just set a flag if possible
-2. **Use only async-signal-safe functions** - No `printf()`, `malloc()`, etc.!
+2. **Use only async-signal-safe functions** - no `printf()`, `malloc()` and so on
 3. **Save and restore errno** - Handlers can interfere with error handling
 4. **Block signals when accessing shared data**
 5. **Use `volatile sig_atomic_t` for flag variables**
@@ -502,9 +499,7 @@ Safe functions include: `write()`, `_exit()`, `signal()`, `kill()`, and a few ot
 
 ### Minishell Signal Behavior
 
-In Minishell, the expected behavior is:
-
-The shell needs to behave as follows: **Ctrl-C (SIGINT)** displays a new prompt line (interrupt current command), **Ctrl-D** exits the shell (EOF), and **Ctrl-\ (SIGQUIT)** does nothing (ignore).
+The subject asks for Bash's interactive behavior: **Ctrl-C** (`SIGINT`) prints a new prompt on a new line, **Ctrl-D** exits the shell (it isn't a signal, readline just returns `NULL` on EOF), and **Ctrl-\\** (`SIGQUIT`) does nothing.
 
 In the parent shell process:
 ```c
@@ -567,9 +562,7 @@ And what happens when a blocked signal is unblocked (notice how the pending sign
 
 ## Redirections
 
-Shells support redirecting input and output:
-
-The shell supports four redirection operators: `>` (redirect output, overwrite), `>>` (redirect output, append), `<` (redirect input), and `<<` (here-document, read until delimiter).
+Minishell supports four redirection operators: `>` (redirect output, overwrite), `>>` (redirect output, append), `<` (redirect input), and `<<` (here-document, read until delimiter).
 
 ### Output Redirection: `>`
 
@@ -703,7 +696,7 @@ These require special handling during parsing.
 
 ## Builtin Commands
 
-Some commands must be executed by the shell itself (not in a child process) because they affect the shell's state.
+Some commands have to run inside the shell process itself, because they change its state. If `cd` ran in a child, the child would change directory and exit, and the shell would stay where it was.
 
 ### cd - Change Directory
 
@@ -764,7 +757,7 @@ Other builtins: `pwd`, `env`, `unset`, `echo -n`
 
 ## Parsing: Lexer and Parser
 
-Building a shell requires parsing user input into a command structure. This typically involves:
+Before anything runs, the input line has to become a structure the executor can walk. That happens in two steps.
 
 ### Lexer (Tokenization)
 
@@ -799,7 +792,7 @@ Parse the tokens into this structure, handling quotes (single and double), varia
 
 ## Execution Flow
 
-Putting it all together:
+Here is the main loop, simplified:
 
 ```c
 while (1)
@@ -857,7 +850,7 @@ void execute_pipeline(t_cmd *cmds)
             // Apply redirections from command
             apply_redirections(current->redirs);
             
-            // Execute
+            // Execute (args[0] has already been resolved against PATH)
             execve(current->args[0], current->args, environ);
             exit(1);
         }
@@ -870,6 +863,8 @@ void execute_pipeline(t_cmd *cmds)
         wait(NULL);
 }
 ```
+
+One detail the loop above hides: a builtin only runs in the parent when it's alone on the line. In `export | cat`, `export` runs in a child like any other command, which is also what Bash does.
 
 ## Key Challenges and Solutions
 
@@ -891,7 +886,7 @@ With multiple processes and signals, block signals during critical sections, use
 
 ### 5. Quote Handling
 
-Quotes are surprisingly complex:
+Quotes took us longer than we expected:
 
 ```bash
 echo "Hello $USER"   # Expands variables
@@ -899,7 +894,7 @@ echo 'Hello $USER'   # Literal string
 echo "He said 'hi'"  # Nested quotes
 ```
 
-Implement a state machine to track quote context.
+We tracked the quote context with a small state machine in the lexer: outside quotes, inside single quotes, inside double quotes.
 
 ## Testing and Debugging
 
@@ -919,30 +914,21 @@ Several community testers exist: [minishell_tester](https://github.com/LucasKuhn
 
 Test edge cases like empty input, commands with only whitespace, unclosed quotes, invalid redirections, permission errors, non-existent commands, and signal delivery during system calls.
 
-## Lessons Learned
-
-Building Minishell taught me:
-
-1. **Systems programming is hard but rewarding** - You gain deep appreciation for shells
-2. **Error handling is crucial** - Every system call can fail
-3. **Resource management matters** - File descriptors and memory are precious
-4. **RTFM** - Man pages become your best friend
-5. **Testing is essential** - Edge cases will break your shell
-
-The project forces you to understand how processes actually work, the beauty and complexity of Unix pipes, why signal handling is so tricky, and what shells do when you type commands.
-
 ## Conclusion
 
-Minishell is more than just a project—it's a deep dive into Unix fundamentals. By building a shell from scratch, you gain intimate knowledge of process creation and management, inter-process communication, signal handling, file descriptors and I/O redirection, and command parsing and execution.
+Before this project, a pipe was a character I typed in the terminal. After it, I could tell you which process holds which end, and why `cat | cat | ls` returns immediately. Almost every hang we hit came down to a file descriptor someone forgot to close, and almost every crash to a string freed in the parent but still used in the child, or the other way around.
 
-Every time you open a terminal now, you'll understand what's happening under the hood. You'll appreciate the elegance of Unix's pipe philosophy and the complexity involved in making it all work seamlessly.
+What I'd tell someone starting Minishell:
 
-The skills learned here transfer directly to systems programming, understanding how tools like Docker and systemd work, and building more complex concurrent applications.
-
-If you're working on Minishell or a similar project, embrace the challenge. Debug patiently, test thoroughly, and don't be afraid to dive deep into man pages. The frustration is temporary, but the knowledge is permanent.
-
-Happy shell building! 🐚
+- Get a single command running with `execve` before you write the parser for anything else.
+- Compare every behavior with Bash, not with what you think Bash does.
+- Run `valgrind --track-fds=yes` early. Leaked descriptors don't show up any other way.
+- Agree on the data structure between the parser and the executor on day one if you work in pairs.
 
 ## Resources
 
-Key resources include the [GNU Bash Manual](https://www.gnu.org/software/bash/manual/), man pages (`man bash`, `man fork`, `man pipe`, `man signal`), [The Linux Programming Interface](https://man7.org/tlpi/) by Michael Kerrisk, [Advanced Programming in the UNIX Environment](https://www.apuebook.com/) by Stevens & Rago, and the [Minishell Tutorial Series](https://www.codequoi.com/).
+- [GNU Bash Reference Manual](https://www.gnu.org/software/bash/manual/)
+- The man pages: `man 2 fork`, `man 2 pipe`, `man 2 dup2`, `man 7 signal`, `man 7 signal-safety`
+- [The Linux Programming Interface](https://man7.org/tlpi/), Michael Kerrisk
+- [Advanced Programming in the UNIX Environment](https://www.apuebook.com/), Stevens & Rago
+- [codequoi](https://www.codequoi.com/), a good series of articles on these system calls
