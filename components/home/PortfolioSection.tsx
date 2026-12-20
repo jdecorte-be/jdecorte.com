@@ -170,7 +170,7 @@ export default function PortfolioSection({
 		<LazyMotionProvider>
 			<div className="pt-24">
 				<div className="mx-auto max-w-7xl">
-					<Tabs defaultValue={slug("Low level")} className="w-full">
+					<Tabs defaultValue={slug(CATEGORIES[0])} className="w-full">
 						<m.div
 							className="mb-10 flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between"
 							initial="hidden"

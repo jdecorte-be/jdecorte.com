@@ -1,0 +1,444 @@
+---
+title: 'AWS, Explained: How the Pieces Fit Together'
+date: '2026-12-09'
+draft: false
+tags: ['AWS', 'Cloud', 'Architecture', 'IAM', 'Networking']
+images: ['/static/images/portfolio/aws/architecture.avif']
+summary: 'AWS has over 200 services, but a small core does most of the work. A practical mental model of accounts, IAM, Regions, VPCs, compute, storage and data, and how they combine into a real web application, plus where the bill actually comes from.'
+---
+
+## Introduction
+
+The AWS console lists more than 200 services, and that's the first wall most people hit.
+The good news is that you don't need most of them. A typical production system uses
+around fifteen. Once you understand those and *why* they're shaped the way they are,
+the rest are variations on familiar ideas.
+
+This article builds that mental model from the bottom up. It starts with the accounts
+and permissions that every request passes through. Then it covers the physical layout,
+the network, the compute and data services, and finally a real web application built
+from those pieces. The last section is about the bill, because on AWS architecture and
+cost are the same conversation.
+
+## Everything Is an API Call
+
+This is the single most useful idea for understanding AWS. **Every action is an
+authenticated HTTPS request to a service API.** Clicking "Launch instance" in the
+console, running a CLI command, calling an SDK from your code, and applying a Terraform
+plan all end up as the same API call, such as `ec2:RunInstances`.
+
+That has three consequences that explain a lot of AWS's design:
+
+1. **IAM authorises every call.** There is no back door, because the console is just
+   another API client.
+2. **CloudTrail can record every call.** "Who deleted this bucket?" always has an answer
+   if you kept the logs.
+3. **Anything you can click, you can automate.** That's why infrastructure as code
+   works so well on AWS.
+
+You can see the identity behind your calls with one command:
+
+```bash
+$ aws sts get-caller-identity
+{
+    "UserId": "AROAEXAMPLEID:jane",
+    "Account": "123456789012",
+    "Arn": "arn:aws:sts::123456789012:assumed-role/Developer/jane"
+}
+```
+
+Note the **ARN** (Amazon Resource Name). Every resource and identity on AWS has one, and
+it is how policies refer to things.
+
+## Accounts: The Real Boundary
+
+An **AWS account** is more than a login. It's a hard boundary for **security**,
+**billing** and **quotas**. Resources in one account can't touch resources in another
+unless both sides explicitly allow it.
+
+That's why serious setups use **many accounts**, managed together through
+**AWS Organizations**:
+
+```text
+Organization  (management account: billing only)
+├── Security OU
+│   ├── log-archive       ← CloudTrail + Config logs
+│   └── security-tooling  ← GuardDuty, Security Hub
+├── Workloads OU
+│   ├── app-dev
+│   ├── app-staging
+│   └── app-prod          ← production, isolated
+└── Sandbox OU
+    └── experiments       ← tight budget, strict guardrails
+```
+
+**Service Control Policies (SCPs)** attached to organizational units (OUs) set the outer
+limits for every account under them. An example is "nothing outside these two Regions",
+or "no one may disable CloudTrail". SCPs never *grant* permissions. They only restrict
+what IAM inside the account can grant. **Control Tower** sets up this whole structure
+with sensible defaults.
+
+Even for a personal project, two habits pay off:
+
+- **Lock away the root user.** Enable MFA, create no access keys, and never use it for daily work.
+- **Set a Budget alert on day one.**
+
+## IAM: Who Can Do What
+
+IAM answers one question for every API call: *is this principal allowed to perform
+this action on this resource, under these conditions?*
+
+- **Principals** are who's asking: IAM users, **roles**, or AWS services.
+- **Policies** are JSON documents listing the allowed or denied `Action`s on `Resource`s.
+- **Roles** are identities without permanent credentials. Anyone trusted to
+  *assume* a role gets **temporary credentials** from STS that expire automatically.
+
+Here is a policy that lets an application read objects under a single prefix in a
+single bucket, and nothing else:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadUploadsOnly",
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::my-app-assets/uploads/*"
+    }
+  ]
+}
+```
+
+### How a request is evaluated
+
+1. By default, everything is **denied**.
+2. An **explicit `Deny`** anywhere (an identity policy, a resource policy, an SCP, a
+   permissions boundary) always wins.
+3. Otherwise, the request needs an **`Allow`** that applies to it, and it must not be
+   blocked by an SCP or a boundary.
+
+So **explicit deny > explicit allow > implicit deny**. Most "Access Denied" debugging
+comes down to finding which layer is missing the allow.
+
+### Rules that prevent most incidents
+
+- **Use roles, never long-lived keys, for workloads.** An EC2 instance, ECS task or Lambda
+  function gets its credentials from its role automatically, and they rotate on their own.
+  Access keys hard-coded in source code are still one of the most common ways AWS accounts
+  get compromised.
+- **Use IAM Identity Center for humans.** People sign in once and assume roles in each
+  account. You don't need an IAM user per person per account.
+- **Start narrow.** Grant the specific actions and resources an application needs. IAM
+  Access Analyzer can generate a policy from what was actually used.
+
+## Where Things Live: Regions, AZs and the Edge
+
+A **Region** is a separate geographic area, like `eu-west-3` (Paris) or `us-east-1`
+(N. Virginia). Each Region contains several **Availability Zones (AZs)**: physically
+separate data centers with independent power and networking, connected by
+low-latency links. At the time of writing, AWS runs 39 Regions and 123 AZs.
+
+Every resource has a **scope**, and knowing it prevents a whole class of design mistakes:
+
+| Scope | Examples | Consequence |
+|---|---|---|
+| **Zonal** | EC2 instance, EBS volume, subnet | Dies with its AZ; deploy at least two |
+| **Regional** | S3 bucket, VPC, DynamoDB table, Lambda function, ALB | Survives an AZ failure; deployed per Region |
+| **Global** | IAM, Route 53, CloudFront | One configuration for the whole account |
+
+**Edge locations** are hundreds of smaller sites around the world that run
+CloudFront (caching) and Route 53 (DNS) close to users.
+
+The practical rule is this: **survive an AZ failure by default, survive a Region failure
+only if the business needs it.** Multi-AZ is cheap and mostly built in. Multi-Region is
+a real engineering project with real costs.
+
+## Networking: The VPC
+
+A **VPC** is your own private network inside a Region, with an IP range you choose, such
+as `10.0.0.0/16`. You divide it into **subnets**, and each subnet lives in exactly one AZ.
+
+What makes a subnet "public" or "private" isn't a setting. It's the **route table**:
+
+- A **public subnet** has a route `0.0.0.0/0 → Internet Gateway`. Resources there can
+  have public IPs and be reached from the internet.
+- A **private subnet** has no route to the Internet Gateway. If it needs outbound
+  access, for example to download updates, it routes through a **NAT Gateway** in a
+  public subnet.
+
+```text
+                         Internet
+                            │
+                    ┌───────┴────────┐
+                    │Internet Gateway│
+                    └───────┬────────┘
+VPC 10.0.0.0/16             │
+┌───────────────────────────┼──────────────────────────────┐
+│  AZ a                     │                AZ b          │
+│ ┌──────────────────┐      │      ┌──────────────────┐    │
+│ │ public subnet    │◄─────┴─────►│ public subnet    │    │
+│ │ ALB, NAT Gateway │             │ ALB, NAT Gateway │    │
+│ └────────┬─────────┘             └────────┬─────────┘    │
+│ ┌────────▼─────────┐             ┌────────▼─────────┐    │
+│ │ private subnet   │             │ private subnet   │    │
+│ │ app containers   │             │ app containers   │    │
+│ └────────┬─────────┘             └────────┬─────────┘    │
+│ ┌────────▼─────────┐             ┌────────▼─────────┐    │
+│ │ private subnet   │             │ private subnet   │    │
+│ │ database primary │────sync────►│ database standby │    │
+│ └──────────────────┘             └──────────────────┘    │
+└──────────────────────────────────────────────────────────┘
+```
+
+Two layers of firewall control traffic:
+
+- **Security groups** attach to network interfaces. They are **stateful** (return
+  traffic is allowed automatically) and contain only *allow* rules. They can reference
+  *other security groups*. "The database accepts port 5432 only from the app's security
+  group" is the idiomatic way to wire tiers together, with no IP addresses involved.
+- **Network ACLs** attach to subnets. They are **stateless** and support *deny* rules.
+  Most teams leave them at the default and do the real work in security groups.
+
+**VPC endpoints** let private resources reach AWS services like S3 or DynamoDB without
+going through a NAT Gateway or the internet. That's more secure and often much cheaper.
+
+## Compute: A Spectrum of Control
+
+Compute choices are best seen as a spectrum. At one end you manage more and control
+more. At the other, AWS manages more and you write only code.
+
+| | EC2 | ECS / EKS on Fargate | Lambda |
+|---|---|---|---|
+| **You manage** | OS, patching, scaling, runtime | Container image, task size | Function code |
+| **Unit** | Virtual machine | Container | Function invocation |
+| **Billing** | Per second while running | Per second for vCPU and memory | Per request and per ms of execution |
+| **Scaling** | Auto Scaling groups | Service auto scaling | Automatic, per request |
+| **Limits** | Very few | Few | Max 15 minutes per run, max 10 GB memory |
+| **Good for** | Special hardware, legacy software, full control | Most web services and APIs | Event handlers, glue code, spiky traffic |
+
+A sensible default for a new web service is **containers on Fargate**. You get standard
+Docker images with no servers to patch, and nothing stops you from moving to EC2 or
+Kubernetes later. Reach for **Lambda** when the work is naturally event-driven, such as
+"a file landed in S3" or "a message arrived on a queue". Reach for **EC2** when you need
+something the others can't give you.
+
+To scale EC2, put instances in an **Auto Scaling group** spread across AZs behind a load
+balancer. The group replaces unhealthy instances and adds or removes capacity based on
+metrics such as CPU usage or request count.
+
+## Storage: Objects, Blocks and Files
+
+| Service | Model | Scope | Mental model |
+|---|---|---|---|
+| **S3** | Objects (key → bytes + metadata) | Regional | An infinite, durable key-value store you reach over HTTP |
+| **EBS** | Block device | One AZ | A virtual hard drive attached to one instance |
+| **EFS** | File system (NFS) | Regional | A shared network drive many instances can mount |
+
+**S3** deserves special attention because almost every architecture uses it for
+something: static assets, user uploads, backups, logs, data lakes. Some facts are worth
+knowing:
+
+- It has **strong read-after-write consistency**. Once a write succeeds, every read sees it.
+- It is designed for **99.999999999% (11 nines) durability**, because data is spread across
+  multiple AZs.
+- **Block Public Access** is on by default for new buckets. Keep it that way, and serve
+  public files through CloudFront instead of opening the bucket.
+- **Lifecycle rules** move ageing objects to cheaper storage classes automatically, ending
+  in Glacier Deep Archive for data you hope never to read again.
+
+**EBS volumes** belong to one AZ and are usually attached to one instance, so take
+**snapshots** (stored in S3) to back them up or move them to another AZ.
+
+## Databases: Pick by Access Pattern
+
+The question isn't "SQL or NoSQL?" It's "*what queries will I run, at what scale?*"
+
+- **RDS** runs PostgreSQL, MySQL, MariaDB, Oracle or SQL Server for you. AWS handles
+  patching, backups and failover. **Multi-AZ** keeps a synchronous standby in another
+  AZ and fails over automatically. **Read replicas** are asynchronous copies that scale
+  reads.
+- **Aurora** is AWS's own MySQL- and PostgreSQL-compatible engine. It stores six copies
+  of your data across three AZs and separates storage from compute, so replicas and
+  failover are fast. **Aurora Serverless v2** scales capacity up and down automatically.
+- **DynamoDB** is a serverless key-value and document database with consistent
+  single-digit-millisecond latency at any scale. The catch is that you must design the
+  table around your **access patterns** up front, because there are no ad-hoc joins.
+  When the access patterns are known and the scale is large, it's excellent.
+- **ElastiCache** (Valkey, Redis OSS or Memcached) sits in front of a database to cache
+  hot reads and hold sessions.
+
+For most applications, **PostgreSQL on RDS or Aurora** is the boring, correct default.
+Choose DynamoDB deliberately, not because it sounds more "cloud".
+
+## Putting It Together: A Real Web Application
+
+Here's how those pieces combine into a typical production web app. It's the same shape
+whether you're running a SaaS dashboard or an API for a mobile app.
+
+```text
+                         Users
+                           │ HTTPS
+                           ▼
+          Route 53 ──► CloudFront ── WAF, TLS (ACM)
+                        │        │
+               static assets    /api/*
+                        │        │
+                        ▼        ▼
+                  S3 bucket    Application Load Balancer
+               (private, read      │  public subnets, 2 AZs
+             via CloudFront)       ▼
+                             ECS service on Fargate
+                             private subnets, 2 AZs
+                             IAM role · Secrets Manager
+                               │                 │
+                               ▼                 ▼
+                     Aurora PostgreSQL       SQS queue
+                     Multi-AZ, private           │
+                                                 ▼
+                                       worker tasks / Lambda
+                                       emails, thumbnails
+
+   Everywhere: CloudWatch · CloudTrail · AWS Backup
+```
+
+Each piece has a reason to be there:
+
+- **CloudFront** terminates TLS close to users, caches static files, and is where
+  **WAF** blocks malicious requests before they reach your servers.
+- **The load balancer** spreads requests across healthy tasks in two AZs. If an AZ
+  fails, traffic simply goes to the other one.
+- **The application runs in private subnets.** Nothing on the internet can reach it
+  directly, only the load balancer can. Its **IAM role** grants exactly the S3, SQS and
+  Secrets Manager access it needs, with no keys in the code.
+- **The database** sits in its own private subnets, and its security group accepts
+  connections only from the application's security group.
+- **The queue** decouples slow work, like sending emails or generating images, from the
+  request path. The API responds quickly, and workers process the backlog at their own
+  pace. If the workers fail, the messages wait instead of being lost.
+
+None of these choices is exotic. That's the point. Most good AWS architecture is the
+same small set of services, arranged so that any single component can fail without
+users noticing.
+
+## Decoupling: Queues, Topics and Events
+
+Synchronous chains of services fail together. AWS gives you three tools to break them
+apart:
+
+| Service | Pattern | Use it when… |
+|---|---|---|
+| **SQS** | Queue: each message is processed by one consumer | Buffering work, absorbing traffic spikes, retrying failures |
+| **SNS** | Pub/sub: each message is pushed to every subscriber | One event needs to trigger many independent reactions |
+| **EventBridge** | Event bus with content-based routing rules | Reacting to events from AWS services, SaaS apps or your own domain events |
+
+A common combination is **SNS fanning out to several SQS queues**. Each downstream
+service gets its own durable copy of every event and processes it independently.
+
+## Infrastructure as Code
+
+Clicking through the console is fine for learning. For anything you need to reproduce,
+review or roll back, describe the infrastructure in code:
+
+- **CloudFormation**: AWS's native YAML/JSON templates.
+- **AWS CDK**: write CloudFormation in TypeScript, Python or other languages.
+- **Terraform / OpenTofu**: provider-agnostic and widely used across clouds.
+
+```yaml
+# CloudFormation: a private, encrypted, versioned bucket
+Resources:
+  AssetsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      VersioningConfiguration:
+        Status: Enabled
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: aws:kms
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+```
+
+Whichever tool you choose, the benefits are the same. Environments become identical,
+changes go through code review, and rebuilding after a disaster is a command, not a
+weekend.
+
+## Observability: Knowing What Happened
+
+The three services in this area answer different questions, and you'll want all three:
+
+- **CloudWatch** answers *is it healthy?* Metrics from every service, your application
+  logs, **alarms** that page you or trigger scaling, and dashboards.
+- **CloudTrail** answers *who did what?* A record of API calls. Send it to an S3 bucket
+  in a separate, locked-down account so an attacker can't erase their tracks.
+- **AWS Config** answers *what did this look like last Tuesday, and does it follow our
+  rules?* A configuration history plus compliance rules, such as "no S3 bucket may be
+  public".
+
+On top of these, **GuardDuty** analyses account activity and network logs to detect
+threats like compromised credentials or crypto-mining. It's a few clicks to enable, and
+worth doing in every account.
+
+## Cost: Where the Bill Actually Comes From
+
+AWS bills are rarely high because of one big expensive thing. They're high because of
+many small things nobody was watching. The usual suspects:
+
+- **Idle resources.** Development databases running all weekend, forgotten test
+  instances, and load balancers in front of nothing.
+- **NAT Gateways.** You pay for every hour *and* for every gigabyte processed. A private
+  workload pulling large amounts of data from S3 through a NAT Gateway pays for each
+  byte. A free **S3 gateway endpoint** removes that cost entirely.
+- **Data transfer out.** Inbound traffic is free. Traffic to the internet and between
+  AZs is not. Serving users through **CloudFront** is usually cheaper than serving them
+  directly from your servers.
+- **Public IPv4 addresses.** Since February 2024, every public IPv4 address is charged by
+  the hour, including the ones attached to running instances.
+- **Orphaned storage.** EBS volumes and snapshots left behind after their instances were
+  terminated.
+- **Logs kept forever.** CloudWatch Logs groups default to *never expire*. Set a
+  retention period.
+
+The habits that keep costs under control are simple:
+
+1. **Set an AWS Budget with an email alert** before you build anything.
+2. **Tag resources** by project and environment, and activate those tags for cost
+   allocation, so every cost has an owner.
+3. **Check Cost Explorer weekly**, grouped by service. Surprises are cheap when you
+   catch them in the first week.
+4. **Commit once usage is steady.** **Savings Plans** cut compute costs significantly in
+   exchange for a one- or three-year spend commitment. Use **Spot** for interruptible
+   work like batch jobs and CI runners.
+
+New accounts created since July 2025 can start on the **Free plan**. It comes with up to
+$200 in credits for six months, and it can't incur charges. It's a safe environment
+for experimenting with everything in this article.
+
+## Conclusion
+
+AWS looks like 200 unrelated products, but it's really a few ideas applied
+consistently:
+
+- Every action is an **API call** that IAM authorises and CloudTrail records.
+- **Accounts** are the boundary for security and billing.
+- **Resources are zonal, regional or global.** Design for an AZ failure by default.
+- **Public and private** is a question of routing, and **security groups** wire the tiers
+  together.
+- Choose compute on a **spectrum of control**, and databases by **access pattern**.
+- **Decouple** with queues and events so that failures stay contained.
+- **Cost is architecture.** Watch it from the first day.
+
+Learn these well and new services stop being intimidating. Most of them turn out to be
+a managed version of something on this list.
+
+### Where to go next
+
+- **[AWS Well-Architected Framework](https://aws.amazon.com/architecture/well-architected/)**:
+  AWS's own guidance on the trade-offs behind every decision above.
+- **[AWS Skill Builder](https://skillbuilder.aws/)**: free courses and hands-on labs.
+- **Certifications**: Cloud Practitioner checks the vocabulary. Solutions Architect –
+  Associate checks that you can combine the services into sound designs.

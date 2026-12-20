@@ -76,7 +76,14 @@ const nextConfig = {
 				},
 			];
 		}
-		return [];
+		return [
+			// Retired article, replaced by the general AWS writeup.
+			{
+				source: "/writeups/aws-cloud-practitioner-certification",
+				destination: "/writeups/aws-fundamentals",
+				permanent: true,
+			},
+		];
 	},
 	// Serve the Umami tracker from our own origin so ad blockers that
 	// filter umami.jdecorte.com don't drop pageviews.

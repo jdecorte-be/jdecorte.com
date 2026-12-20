@@ -40,13 +40,13 @@ export const projects: Record<Category, Project[]> = {
 			index: 1,
 		},
 		{
-			title: "AWS Cloud Practitioner Certification",
+			title: "AWS, Explained",
 			tags: ["AWS", "IAM", "Cloud"],
 			size: "small",
-			imgSrc: "/static/images/portfolio/aws/main.avif",
-			href: "/writeups/aws-cloud-practitioner-certification",
+			imgSrc: "/static/images/portfolio/aws/architecture.avif",
+			href: "/writeups/aws-fundamentals",
 			description:
-				"Validated cloud fundamentals across IAM, networking, storage, and resilient architecture on AWS.",
+				"How the core AWS services fit together: accounts and IAM, VPC networking, compute, storage and data, and where the bill comes from.",
 			index: 2,
 		},
 	],
@@ -55,7 +55,7 @@ export const projects: Record<Category, Project[]> = {
 			title: "Web server in C++",
 			tags: ["C++98", "HTTP/1.1", "CGI"],
 			size: "large",
-			imgSrc: "/static/images/portfolio/webserv/main.avif",
+			imgSrc: "/static/images/portfolio/webserv/terminal.avif",
 			href: "/writeups/webserv",
 			description:
 				"Implemented a standards-compliant HTTP/1.1 server in C++ featuring non-blocking I/O, request parsing, routing, and CGI execution.\n\nBuilt a flexible configuration system for virtual hosts, custom error pages, and limits, then validated behavior against real browser and benchmark clients.\n\nHardened the server with timeouts, error handling, and protocol edge-case tests to ensure reliable responses under load.",
@@ -65,7 +65,7 @@ export const projects: Record<Category, Project[]> = {
 			title: "Get Next Line (GNL)",
 			tags: ["C", "Memory"],
 			size: "small",
-			imgSrc: "/static/images/portfolio/gnl/main.avif",
+			imgSrc: "/static/images/portfolio/gnl/code.avif",
 			href: "/writeups/get-next-line",
 			description:
 				"Implemented the get_next_line function to read files line by line with efficient buffer management.",
@@ -75,7 +75,7 @@ export const projects: Record<Category, Project[]> = {
 			title: "Minishell in C",
 			tags: ["C", "Unix", "Processes"],
 			size: "small",
-			imgSrc: "/static/images/portfolio/minishell/main3.mp4",
+			imgSrc: "/static/images/portfolio/minishell/session.mp4",
 			href: "/writeups/minishell",
 			description:
 				"Recreated a Unix-like shell with pipelines, redirections, environment expansion, and built-in commands.",
@@ -86,7 +86,7 @@ export const projects: Record<Category, Project[]> = {
 		{
 			title: "Logs Dashboard",
 			size: "small",
-			imgSrc: "/static/images/portfolio/dashboard/output.mp4",
+			imgSrc: "/static/images/portfolio/dashboard/walkthrough.mp4",
 			href: "https://logs.jdecorte.com/en/wili-logs/main",
 			description:
 				"Built a web dashboard to ingest, filter, and visualize application logs for faster debugging and monitoring.",
@@ -147,8 +147,8 @@ export const projects: Record<Category, Project[]> = {
 };
 
 export const CATEGORIES: Category[] = [
-	"Low level",
 	"Web Dev",
+	"Low level",
 	"Cybersecurity",
 	"Network & System",
 ];

@@ -4,8 +4,8 @@
 
 ## Writeups
 
+- [AWS, Explained: How the Pieces Fit Together](https://jdecorte.com/writeups/aws-fundamentals): AWS has over 200 services, but a small core does most of the work. A practical mental model of accounts, IAM, Regions, VPCs, compute, storage and data, and how they combine into a real web application, plus where the bill actually comes from.
 - [BGP at Doors of Autonomous Systems Is Simple](https://jdecorte.com/writeups/bgp): Build VXLAN tunnels and a BGP EVPN control plane in GNS3, the same data center networking techniques major cloud providers run in production.
-- [AWS Cloud Practitioner (CLF-C02) Cheat Sheet](https://jdecorte.com/writeups/aws-cloud-practitioner-certification): Quick reference guide for passing the AWS Certified Cloud Practitioner (CLF-C02) exam with all essential concepts, services, and exam tips.
 - [Dynamic Mach-O ARM64 Packer](https://jdecorte.com/writeups/macho-injection): Building a Mach-O packer for macOS ARM64 binaries: dynamic library injection, binary manipulation, and the internal structure of macOS executables.
 - [x86-64 ELF Binary Packer](https://jdecorte.com/writeups/x86-injection): Build your own ELF packer for x86-64 Linux. Learn binary manipulation, shellcode injection, and executable file structure through hands-on implementation.
 - [webserv: An HTTP/1.1 Web Server in C++98](https://jdecorte.com/writeups/webserv): Building a production-grade HTTP/1.1 web server from scratch in C++98: TCP sockets, I/O multiplexing with select(), HTTP parsing, and CGI support.
